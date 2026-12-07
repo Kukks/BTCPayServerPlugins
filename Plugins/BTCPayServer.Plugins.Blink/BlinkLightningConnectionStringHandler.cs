@@ -1,6 +1,5 @@
 ﻿#nullable enable
 using System;
-using System.Linq;
 using System.Net.Http;
 using BTCPayServer.Lightning;
 using BTCPayServer.Payments.Lightning;
@@ -11,12 +10,12 @@ namespace BTCPayServer.Plugins.Blink;
 
 public class BlinkLightningConnectionStringHandler : ILightningConnectionStringHandler
 {
-    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly HttpClient _httpClient;
     private readonly ILoggerFactory _loggerFactory;
 
-    public BlinkLightningConnectionStringHandler(IHttpClientFactory httpClientFactory, ILoggerFactory loggerFactory)
+    public BlinkLightningConnectionStringHandler(HttpClient httpClient, ILoggerFactory loggerFactory)
     {
-        _httpClientFactory = httpClientFactory;
+        _httpClient = httpClient;
         _loggerFactory = loggerFactory;
     }
 
@@ -71,25 +70,6 @@ public class BlinkLightningConnectionStringHandler : ILightningConnectionStringH
             return null;
         }
 
-        bool allowInsecure = false;
-        if (kv.TryGetValue("allowinsecure", out var allowinsecureStr))
-        {
-            var allowedValues = new[] {"true", "false"};
-            if (!allowedValues.Any(v => v.Equals(allowinsecureStr, StringComparison.OrdinalIgnoreCase)))
-            {
-                error = "The key 'allowinsecure' should be true or false";
-                return null;
-            }
-
-            allowInsecure = allowinsecureStr.Equals("true", StringComparison.OrdinalIgnoreCase);
-        }
-
-        if (!LightningConnectionStringHelper.VerifySecureEndpoint(uri, allowInsecure))
-        {
-            error = "The key 'allowinsecure' is false, but server's Uri is not using https";
-            return null;
-        }
-
         if (!kv.TryGetValue("api-key", out var apiKey))
         {
             error = "The key 'api-key' is not found";
@@ -98,7 +78,8 @@ public class BlinkLightningConnectionStringHandler : ILightningConnectionStringH
 
         error = null;
 
-        var client = _httpClientFactory.CreateClient();
+        // The server supplies the HTTP client with its TLS, Tor and SSRF policy.
+        var client = _httpClient;
 
         client.DefaultRequestHeaders.Add("X-Api-Key", apiKey);
 
@@ -159,7 +140,7 @@ public class BlinkLightningConnectionStringHandler : ILightningConnectionStringH
         }
 
         error = null;
-        var client = _httpClientFactory.CreateClient();
+        var client = _httpClient;
         // Bound each LNURL/verify request rather than inheriting the default 100s HttpClient timeout,
         // so a degraded blink-lnurl-server cannot tie up a connection per poll for that long.
         client.Timeout = TimeSpan.FromSeconds(30);

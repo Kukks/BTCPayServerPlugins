@@ -22,7 +22,7 @@ namespace BTCPayServer.Plugins.LiquidPlus
     {
         public override IBTCPayServerPlugin.PluginDependency[] Dependencies { get; } =
         {
-            new() {Identifier = nameof(BTCPayServer), Condition = ">=2.3.7"}
+            new() {Identifier = nameof(BTCPayServer), Condition = ">=2.5.0"}
         };
 
         public override void Execute(IServiceCollection applicationBuilder)
@@ -84,7 +84,6 @@ namespace BTCPayServer.Plugins.LiquidPlus
                     ElectrumMapping = template.ElectrumMapping,
                     ReadonlyWallet = template.ReadonlyWallet,
                     SupportLightning = false,
-                    SupportPayJoin = false,
                     ShowSyncSummary = false,
                     WalletSupported = template.WalletSupported,
                     LightningImagePath = "",

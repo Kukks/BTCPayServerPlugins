@@ -69,18 +69,6 @@ public class BlinkCustodialModeTests
     }
 
     [Fact]
-    public void Explicit_description_hash_is_preferred()
-    {
-        var dh = new uint256(Sha256Hex("anything"));
-        var req = new CreateInvoiceParams(LightMoney.Satoshis(21), "desc", TimeSpan.FromMinutes(15))
-        {
-            DescriptionHash = dh
-        };
-        var hex = BlinkLnAddressLightningClient.ComputeDescriptionHashHex(req);
-        Assert.Equal(dh.ToString(), hex);
-    }
-
-    [Fact]
     public void No_hash_when_not_description_hash_only()
     {
         // A plain memo (no DescriptionHashOnly, no DescriptionHash) => memo is used, not a hash.

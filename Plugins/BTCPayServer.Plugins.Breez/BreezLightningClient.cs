@@ -14,11 +14,6 @@ namespace BTCPayServer.Plugins.Breez;
 
 public class BreezLightningClient : ILightningClient, IDisposable, EventListener
 {
-    public override string ToString()
-    {
-        return $"type=breez;key={PaymentKey}";
-    }
-
     private readonly NBitcoin.Network _network;
     public readonly string PaymentKey;
 

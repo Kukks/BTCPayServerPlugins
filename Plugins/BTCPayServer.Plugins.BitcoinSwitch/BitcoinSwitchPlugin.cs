@@ -12,7 +12,7 @@ public class BitcoinSwitchPlugin : BaseBTCPayServerPlugin
 {
     public override IBTCPayServerPlugin.PluginDependency[] Dependencies { get; } =
     {
-        new() {Identifier = nameof(BTCPayServer), Condition = ">=2.4.1"}
+        new() {Identifier = nameof(BTCPayServer), Condition = ">=2.5.0"}
     };
 
     public override void Execute(IServiceCollection applicationBuilder)
@@ -32,9 +32,9 @@ public class BitcoinSwitchPlugin : BaseBTCPayServerPlugin
 public class HtmlInput2FormProvider : HtmlInputFormProvider
 {
     
-    public override void Validate(Form form, Field field)
+    public override void Validate(FormComponentContext context, Field field)
     {
-        base.Validate(form, field);
+        base.Validate(context, field);
 
         if (field.ValidationErrors.Count != 0)
         {
@@ -42,7 +42,7 @@ public class HtmlInput2FormProvider : HtmlInputFormProvider
         }
 
         if (field.AdditionalData.TryGetValue("regex", out var regex) &&  regex.ToString() is {} regexStr&&
-            !System.Text.RegularExpressions.Regex.IsMatch(GetValue(form, field), regexStr))
+            !System.Text.RegularExpressions.Regex.IsMatch(GetValue(context, field), regexStr))
         {
             var regexErrorMessage = field.AdditionalData.TryGetValue("regex-error-message", out var regexError)
                 ? regexError.ToString()
