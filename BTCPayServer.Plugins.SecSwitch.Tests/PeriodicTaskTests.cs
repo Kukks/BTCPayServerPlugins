@@ -20,6 +20,7 @@ public class PeriodicTaskTests
     public async Task A_pending_SecSwitch_change_can_restart_without_a_feed_only_outside_lockdown(bool lockedDown, int expectedStops)
     {
         var settings = new FakeSettingsRepository();
+        await settings.UpdateSetting(new SecSwitchSettings { FeedUrl = null });
         var ledger = new LedgerStore(settings);
         await ledger.RecordAsync(new LedgerEntry
         {
@@ -31,7 +32,6 @@ public class PeriodicTaskTests
         });
         if (lockedDown)
         {
-            await settings.UpdateSetting(new SecSwitchSettings { Enabled = true, AutoApply = true });
             await ledger.RecordAsync(new LedgerEntry
             {
                 AdvisoryId = "affected-core",
@@ -60,7 +60,7 @@ public class PeriodicTaskTests
         await ledger.RecordAsync(new LedgerEntry { AdvisoryId = "affected-core", LockedDown = true });
         var lockdown = new LockdownGate(ledger, NullLogger<LockdownGate>.Instance);
         Assert.True(await lockdown.IsActiveAsync());
-        await settings.UpdateSetting(new SecSwitchSettings { Enabled = false });
+        await settings.UpdateSetting(new SecSwitchSettings { Enabled = false, FeedUrl = SecSwitchSettings.DefaultFeedUrl });
         Assert.True(await lockdown.IsActiveAsync());
         var task = new SecSwitchPeriodicTask(null!, null!, ledger, null!, lockdown, null!, [], null!, null!,
             NullLogger<SecSwitchPeriodicTask>.Instance);

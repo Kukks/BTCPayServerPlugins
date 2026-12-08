@@ -80,7 +80,7 @@ public class SecSwitchControllerTests
         var model = Assert.IsType<SecSwitchSettings>(Assert.IsType<ViewResult>(await _controller.Settings()).Model);
 
         Assert.True(model.Enabled);
-        Assert.Null(model.GetFeedUrl());
+        Assert.Equal("https://btcpayserver.github.io/advisories/advisories.json", model.GetFeedUrl());
         Assert.True(model.AutoApply);
         Assert.True(model.AutoLockdown);
         Assert.False(model.AutoUpdateCore);
@@ -140,6 +140,23 @@ public class SecSwitchControllerTests
         Assert.NotNull(saved.PolicyRevision);
         Assert.NotEqual(postedRevision, saved.PolicyRevision);
         Assert.NotNull(_controller.TempData[WellKnownTempData.SuccessMessage]);
+        var model = Assert.IsType<SecSwitchSettings>(Assert.IsType<ViewResult>(await NewController().Settings()).Model);
+        Assert.Equal(saved.FeedUrl, model.GetFeedUrl());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task Clearing_the_feed_preserves_the_opt_out_when_settings_are_reloaded(string? feedUrl)
+    {
+        var posted = new SecSwitchSettings { FeedUrl = feedUrl };
+
+        Assert.IsType<RedirectToActionResult>(await _controller.Settings(posted));
+
+        var model = Assert.IsType<SecSwitchSettings>(Assert.IsType<ViewResult>(await NewController().Settings()).Model);
+        Assert.True(model.Enabled);
+        Assert.Null(model.GetFeedUrl());
     }
 
     [Theory]

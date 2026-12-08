@@ -7,6 +7,7 @@ Security Switch checks an advisory feed every hour and sends matching advisories
 | Setting | Default | Behavior |
 | --- | --- | --- |
 | Check advisories and notify server admins | On | Poll the configured feed and report matching advisories and actions. |
+| Advisory feed URL | Official BTCPay feed | Use a trusted HTTPS feed. Clear the URL to stop polling. |
 | Disable affected plugins | On | Disable a plugin when an advisory applies. |
 | Lock down an affected BTCPay Server | On | Enter recovery mode when a core advisory applies. |
 | Automatically update BTCPay Server | Off | Allow updates through the deployment's `btcpay-host update` command when available. |
@@ -20,9 +21,9 @@ BTCPay's notification preferences apply. Security Switch records delivery work i
 
 ## Advisory publication
 
-The proposed public `btcpayserver/advisories` repository would publish GitHub Pages on every push to its protected default branch. A single reviewed JSON source would produce the public index and advisory pages, an RSS feed at `rss.xml`, and the exact JSON file at `advisories.json`. The proposed machine URL is `https://btcpayserver.github.io/advisories/advisories.json`.
+The BTCPay Server advisory repository publishes a public index and advisory pages, an RSS feed at `rss.xml`, and the JSON feed at `advisories.json`. [Advisory repository](https://github.com/btcpayserver/advisories)
 
-The official feed is pending publication. Set a trusted, direct HTTPS URL under Security Switch settings to start polling. The settings page shows the last poll result. Enable the official default after the published endpoint serves valid JSON directly. Security Switch refuses redirects, caps the response at 1 MiB and allows 30 seconds for a fetch.
+Security Switch uses the official feed when there are no saved settings. If you already saved settings with an empty feed URL or the retired placeholder, enter the official URL to start polling. You can also set a trusted, direct HTTPS URL. The settings page shows the last poll result. Security Switch refuses redirects, caps the response at 1 MiB and allows 30 seconds for a fetch. [Official BTCPay feed](https://btcpayserver.github.io/advisories/advisories.json)
 
 The feed is the authority. Protect the advisory repository and its Pages deployment with required reviews. The feed identifies affected components and versions. Local settings determine the action.
 

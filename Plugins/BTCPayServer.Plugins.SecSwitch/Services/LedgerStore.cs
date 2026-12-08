@@ -21,7 +21,8 @@ public sealed class LedgerStore(ISettingsRepository settingsRepository)
         await PolicyCacheGate.WaitAsync();
         try
         {
-            return await settingsRepository.GetSettingAsync<SecSwitchSettings>() ?? new SecSwitchSettings();
+            return await settingsRepository.GetSettingAsync<SecSwitchSettings>() ??
+                   new SecSwitchSettings { FeedUrl = SecSwitchSettings.DefaultFeedUrl };
         }
         finally
         {
