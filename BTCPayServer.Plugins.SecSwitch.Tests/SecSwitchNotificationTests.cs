@@ -73,7 +73,7 @@ public class SecSwitchNotificationTests
         var vm = new NotificationViewModel();
         ((INotificationHandler)MakeHandler()).FillViewModel(n, vm);
 
-        Assert.Equal("SecSwitch took action · Stored XSS", vm.Body);
+        Assert.Equal("Security Switch took action · Stored XSS", vm.Body);
         Assert.Equal("secswitch", vm.Type);
     }
 
@@ -101,7 +101,7 @@ public class SecSwitchNotificationTests
         var vm = new NotificationViewModel();
         var ex = Record.Exception(() => ((INotificationHandler)MakeHandler()).FillViewModel(n, vm));
         Assert.Null(ex);
-        Assert.Equal("SecSwitch took action", vm.Body);
+        Assert.Equal("Security Switch took action", vm.Body);
     }
 
     [Fact]

@@ -86,7 +86,7 @@ public sealed class SecSwitchMonitor(
         var coreUpdateDispatched = false;
         var coreUpdateMayBeRunning = false;
         var plannedDisables = PlannedDisables(advisories, state, settings, snapshot);
-        var holdPluginChanges = LockdownGate.HasActiveLockdown(settings, snapshot) || settings is { Enabled: true, AutoApply: true } &&
+        var holdPluginChanges = LockdownGate.HasActiveLockdown(settings, snapshot) || settings.LockdownEnabled &&
             advisories.Any(a => IsCore(a.Identifier) && entries.GetValueOrDefault(a.Id) is not { Suppressed: true } &&
                                 AdvisoryApplicability.IsApplicable(a, state, out _, out _));
 
@@ -219,7 +219,7 @@ public sealed class SecSwitchMonitor(
             // Retain a plugin change already queued under the previous policy so it can be applied.
             if (!PolicyMatches(expected, current) && !pluginChangeQueued)
                 return false;
-            entry.LockedDown &= current.AutoApply;
+            entry.LockedDown &= current.LockdownEnabled;
             if (pluginChangeQueued)
                 await RecordQueuedChangeAsync(entry, newlyQueued: true);
             else
@@ -250,8 +250,8 @@ public sealed class SecSwitchMonitor(
         ledger.WithPolicyAsync(async current =>
         {
             var snapshot = await ledger.GetAsync();
-            if (!LockdownGate.HasActiveLockdown(current, snapshot))
-                return new ActionOutcome(false, "BTCPay Server is not in a SecSwitch lockdown.");
+            if (!LockdownGate.HasAdvisoryLockdown(current, snapshot))
+                return new ActionOutcome(false, "BTCPay Server is not in a Security Switch advisory lockdown.");
             return await DispatchCoreUpdateAsync(snapshot.LastCoreUpdateAt, ct);
         });
 
@@ -267,7 +267,7 @@ public sealed class SecSwitchMonitor(
             if (IsSuppressed(snapshot, id) || advisory is null && LockdownGate.HasActiveLockdown(current, snapshot))
                 return new ActionOutcome(false, "The automatic core update was deferred.");
 
-            if (advisory is { LockedDown: true })
+            if (current.LockdownEnabled && advisory is { LockedDown: true })
             {
                 // The updater can restart the process before its outcome is recorded.
                 var lockEntry = new LedgerEntry
@@ -428,7 +428,7 @@ public sealed class SecSwitchMonitor(
         {
             case SecSwitchAction.None when decision.Reason.Contains(AdvisoryApplicability.IndeterminateVersionPhrase, StringComparison.OrdinalIgnoreCase):
                 entry.Status = LedgerStatus.NeedsAttention;
-                entry.LockedDown = settings.AutoApply && existing is { LockedDown: true };
+                entry.LockedDown = settings.LockdownEnabled && existing is { LockedDown: true };
                 return new Evaluation(entry, false, false);
             case SecSwitchAction.None:
                 if (existing is null || existing.Status == LedgerStatus.Resolved)
@@ -440,7 +440,7 @@ public sealed class SecSwitchMonitor(
                 return new Evaluation(entry, false, false);
         }
 
-        entry.LockedDown = settings.AutoApply && decision.Action is SecSwitchAction.Lockdown or SecSwitchAction.UpdateCore;
+        entry.LockedDown = settings.LockdownEnabled && decision.Action is SecSwitchAction.Lockdown or SecSwitchAction.UpdateCore;
         if (existing is { Status: LedgerStatus.Acted } && existing.Action == entry.Action &&
             existing.LockedDown == entry.LockedDown && !CoreUpdateDue(existing))
             return new Evaluation(null, false, false);
@@ -448,7 +448,7 @@ public sealed class SecSwitchMonitor(
         if (pluginChangeQueued)
         {
             entry.Status = LedgerStatus.NeedsAttention;
-            entry.Reason = $"{entry.Reason} A plugin change was already queued by SecSwitch. The advisory will be checked again.";
+            entry.Reason = $"{entry.Reason} A plugin change was already queued by Security Switch. The advisory will be checked again.";
             return new Evaluation(entry, false, false);
         }
 

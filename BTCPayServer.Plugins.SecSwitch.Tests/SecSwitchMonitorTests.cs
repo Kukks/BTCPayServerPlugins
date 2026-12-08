@@ -289,6 +289,25 @@ public class SecSwitchMonitorTests
         Assert.True((await EntryFor("core-1")).LockedDown);
     }
 
+    [Theory]
+    [InlineData(true, false, SecSwitchAction.Notify, SecSwitchAction.DisablePlugin)]
+    [InlineData(false, true, SecSwitchAction.Lockdown, SecSwitchAction.Notify)]
+    public async Task Core_lockdown_and_plugin_disable_are_independent(
+        bool autoApply, bool autoLockdown, SecSwitchAction coreAction, SecSwitchAction pluginAction)
+    {
+        var result = await Process([Adv(), CoreAdvisory()],
+            settings: new SecSwitchSettings { AutoApply = autoApply, AutoLockdown = autoLockdown });
+
+        var core = await EntryFor("core-1");
+        Assert.Equal(coreAction.ToString(), core.Action);
+        Assert.Equal(autoLockdown, core.LockedDown);
+        Assert.Equal(autoLockdown, await _lockdown.IsActiveAsync());
+        var restartedGate = new LockdownGate(_ledger, NullLogger<LockdownGate>.Instance);
+        Assert.Equal(autoLockdown, await restartedGate.IsActiveAsync());
+        Assert.Equal(pluginAction.ToString(), (await EntryFor("adv-1")).Action);
+        Assert.Equal(autoApply, result.RestartNeeded);
+    }
+
     [Fact]
     public async Task A_matching_core_advisory_holds_plugin_changes_even_when_it_appears_after_the_plugin_advisory()
     {
@@ -333,7 +352,11 @@ public class SecSwitchMonitorTests
         var suppressed = await monitor.RecoverWithCoreUpdateAsync(ct);
 
         Assert.False(suppressed.Succeeded);
-        Assert.Contains("not in a SecSwitch lockdown", suppressed.Message);
+        Assert.Contains("not in a Security Switch advisory lockdown", suppressed.Message);
+
+        await _ledger.StartManualLockdownAsync();
+        Assert.False((await monitor.RecoverWithCoreUpdateAsync(ct)).Succeeded);
+        Assert.Equal(1, _sink.CoreUpdates);
     }
 
     [Fact]
@@ -359,35 +382,30 @@ public class SecSwitchMonitorTests
         Assert.Equal(0, _sink.CoreUpdates);
     }
 
-    [Fact]
-    public async Task A_core_advisory_with_a_fix_and_host_update_support_updates_and_stays_locked_down()
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task An_opted_in_core_fix_uses_the_core_lockdown_setting(bool autoApply, bool autoLockdown)
     {
-        var result = await Process([CoreAdvisory("9.0.0")], State(canUpdateCore: true), Settings(autoUpdateCore: true));
-
-        Assert.Equal(1, _sink.CoreUpdates);
-        Assert.False(result.RestartNeeded);
-        var entry = Assert.Single(result.Recorded);
-        Assert.Equal("UpdateCore", entry.Action);
-        Assert.True(entry.LockedDown);
-    }
-
-    [Fact]
-    public async Task An_opted_in_core_update_does_not_lock_down_when_the_kill_switch_is_off()
-    {
+        _sink.BeforeCoreUpdate = async () => Assert.Equal(autoLockdown, await _lockdown.IsActiveAsync());
         var result = await Process([CoreAdvisory("9.0.0")], State(canUpdateCore: true),
-            Settings(autoApply: false, autoUpdateCore: true));
+            new SecSwitchSettings { AutoApply = autoApply, AutoLockdown = autoLockdown, AutoUpdateCore = true });
 
         Assert.Equal(1, _sink.CoreUpdates);
         Assert.True(result.CoreUpdateDispatched);
-        Assert.False(Assert.Single(result.Recorded).LockedDown);
+        Assert.False(result.RestartNeeded);
+        var entry = Assert.Single(result.Recorded);
+        Assert.Equal("UpdateCore", entry.Action);
+        Assert.Equal(autoLockdown, entry.LockedDown);
+        Assert.Equal(autoLockdown, await _lockdown.IsActiveAsync());
     }
 
     [Fact]
-    public async Task Turning_on_the_kill_switch_after_a_core_dispatch_preserves_the_cooldown()
+    public async Task Turning_on_automatic_lockdown_after_a_core_dispatch_preserves_the_cooldown()
     {
         var state = State(canUpdateCore: true);
         var advisories = new[] { CoreAdvisory("9.0.0") };
-        await Process(advisories, state, Settings(autoApply: false, autoUpdateCore: true));
+        await Process(advisories, state, new SecSwitchSettings { AutoLockdown = false, AutoUpdateCore = true });
         await Process(advisories, state, Settings(autoUpdateCore: true));
         await Process(advisories, state, Settings(autoUpdateCore: true));
 

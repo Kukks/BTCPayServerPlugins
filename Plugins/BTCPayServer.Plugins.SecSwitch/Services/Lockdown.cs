@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Text.Encodings.Web;
 using System.Threading;
 using System.Threading.Tasks;
 using BTCPayServer.Abstractions.Constants;
@@ -18,7 +19,7 @@ using Microsoft.Extensions.Logging;
 
 namespace BTCPayServer.Plugins.SecSwitch.Services;
 
-/// <summary>In-memory view of "is a core advisory holding this server in lockdown", derived from the ledger.</summary>
+/// <summary>In-memory lockdown state derived from manual activation and core advisories.</summary>
 public sealed class LockdownGate(LedgerStore ledger, ILogger<LockdownGate> logger)
 {
     // Refreshes are serialized so the last one to finish is also the last one to have read: an hourly poll that
@@ -44,7 +45,10 @@ public sealed class LockdownGate(LedgerStore ledger, ILogger<LockdownGate> logge
     }
 
     public static bool HasActiveLockdown(SecSwitchSettings? settings, SecSwitchLedger ledger) =>
-        settings is { Enabled: true, AutoApply: true } &&
+        ledger.ManualLockdownAt is not null || HasAdvisoryLockdown(settings, ledger);
+
+    public static bool HasAdvisoryLockdown(SecSwitchSettings? settings, SecSwitchLedger ledger) =>
+        settings?.LockdownEnabled is true &&
         ledger.Entries.Values.Any(e => e is { LockedDown: true, Suppressed: false });
 
     public Task<bool> RefreshAsync() => RefreshAsync(onlyIfNotLoaded: false);
@@ -70,9 +74,7 @@ public sealed class LockdownGate(LedgerStore ledger, ILogger<LockdownGate> logge
             if (onlyIfNotLoaded && _state is not null)
                 return true;
             var settings = await ledger.GetPolicyAsync();
-            var locked = settings is { Enabled: true, AutoApply: true } &&
-                         HasActiveLockdown(settings, await ledger.GetAsync());
-            SetState(locked);
+            SetState(HasActiveLockdown(settings, await ledger.GetAsync()));
             return true;
         }
         catch (Exception e)
@@ -131,8 +133,10 @@ public sealed class LockdownMiddleware(
         var recovery = IsRecoveryRequest(path, read, post);
         if (!active)
         {
-            using var abort = signIn || recovery ? default : ordinaryRequests.Register(context.Abort);
-            if (signIn || recovery || !ordinaryRequests.IsCancellationRequested)
+            // Let the activation request finish its redirect after cancelling ordinary requests.
+            var canCompleteDuringLockdown = signIn || recovery || post && path == "/plugins/secswitch/lockdown";
+            using var abort = canCompleteDuringLockdown ? default : ordinaryRequests.Register(context.Abort);
+            if (canCompleteDuringLockdown || !ordinaryRequests.IsCancellationRequested)
                 await next(context);
             return;
         }
@@ -155,16 +159,78 @@ public sealed class LockdownMiddleware(
         context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         context.Response.Headers.RetryAfter = "3600";
         context.Response.Headers.CacheControl = "no-store";
-        context.Response.ContentType = "text/plain; charset=utf-8";
+        var html = read && !path.StartsWithSegments("/api") && context.Request.GetTypedHeaders().Accept.Any(value =>
+            value.Quality.GetValueOrDefault(1) > 0 && string.Equals(value.MediaType.Value, "text/html", StringComparison.OrdinalIgnoreCase));
+        context.Response.ContentType = html ? "text/html; charset=utf-8" : "text/plain; charset=utf-8";
         if (!HttpMethods.IsHead(context.Request.Method))
-            await context.Response.WriteAsync(
-                $"BTCPay Server is temporarily unavailable while a security advisory is being resolved. Server administrators can sign in at {LoginPath}.");
+            await context.Response.WriteAsync(html ? LockdownPage() :
+                $"BTCPay Server is temporarily unavailable while in recovery mode. Server administrators can sign in at {LoginPath}.");
     }
+
+    string LockdownPage() => $$"""
+        <!doctype html>
+        <html lang="en">
+        <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>BTCPay Server temporarily unavailable</title>
+            <style>
+                :root {
+                    color-scheme: light dark;
+                    --background: #eef1f4;
+                    --surface: #fff;
+                    --text: #202730;
+                    --rule: #ccd4dd;
+                    --accent: #ac2619;
+                }
+                @media (prefers-color-scheme: dark) {
+                    :root {
+                        --background: #131922;
+                        --surface: #1d2530;
+                        --text: #f1f4f7;
+                        --rule: #485669;
+                        --accent: #ff9d8d;
+                    }
+                }
+                * { box-sizing: border-box; }
+                body {
+                    margin: 0;
+                    min-height: 100vh;
+                    display: grid;
+                    place-items: center;
+                    padding: 1.25rem;
+                    background: var(--background);
+                    color: var(--text);
+                    font: 1rem/1.6 system-ui, sans-serif;
+                }
+                main {
+                    width: min(100%, 36rem);
+                    padding: clamp(1.25rem, 5vw, 2.5rem);
+                    border: 1px solid var(--rule);
+                    border-inline-start: .3rem solid var(--accent);
+                    border-radius: .5rem;
+                    background: var(--surface);
+                }
+                h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.1rem); line-height: 1.15; }
+                p { margin: .9rem 0 1.4rem; }
+                a { color: var(--text); font-weight: 650; text-underline-offset: .22em; }
+                a:focus-visible { outline: 2px solid var(--accent); outline-offset: .25rem; }
+            </style>
+        </head>
+        <body>
+            <main>
+                <h1>BTCPay Server is temporarily unavailable</h1>
+                <p>This server is in recovery mode. Checkout and ordinary requests are paused.</p>
+                <a href="{{HtmlEncoder.Default.Encode(LoginPath)}}">Server admin sign-in</a>
+            </main>
+        </body>
+        </html>
+        """;
 
     static bool IsRecoveryRequest(PathString path, bool read, bool post) =>
         read && path == "/plugins/secswitch/audit" ||
         (read || post) && path == "/plugins/secswitch/suppress" ||
-        post && path == "/plugins/secswitch/update";
+        post && (path == "/plugins/secswitch/update" || path == "/plugins/secswitch/unlock");
 
     PathString GetRelativePath(PathString path)
     {

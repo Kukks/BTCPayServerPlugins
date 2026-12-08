@@ -2,7 +2,9 @@
 @model BTCPayServer.Plugins.SecSwitch.Controllers.SecSwitchController.ConfirmActionViewModel
 @{
     ViewData["Title"] = Model.Title;
-    if (ViewData["SecSwitchRecoveryMode"] is true)
+    var recoveryMode = ViewData["SecSwitchRecoveryMode"] is true;
+    var suppressionCanRestoreAccess = recoveryMode && ViewData["SecSwitchManualLockdownAt"] is null;
+    if (recoveryMode)
     {
         Layout = "_LayoutSimple";
         ViewData["ShowFooter"] = false;
@@ -10,30 +12,57 @@
     }
 }
 
-<div class="sticky-header"><h2>@Model.Title</h2></div>
-<partial name="_StatusMessage" />
+@section PageHeadContent {
+    <partial name="_ActionStyles" />
+}
 
-<p>@Model.Description</p>
+<div style="max-width: 48rem;">
+    <div class="sticky-header"><h2>@Model.Title</h2></div>
+    <partial name="_StatusMessage" />
 
-<form method="post" asp-action="@Model.FormAction">
-    <input type="hidden" name="@Model.FieldName" value="@Model.FieldValue" />
-    @if (Model.RequireAcknowledgement)
+    @if (!string.IsNullOrWhiteSpace(Model.AdvisoryTitle))
     {
-        <div class="alert alert-danger mb-4">
-            <h3 class="h4 mb-2" id="suppress-warning-title">Suppressing this advisory can restore public access</h3>
-            <p id="suppress-warning-details">
-                SecSwitch will stop enforcing this advisory. The affected version remains installed.
-                Suppressing the last active lockdown advisory can immediately restore public access to BTCPay Server.
-            </p>
-            <div class="form-check">
-                <input class="form-check-input" type="checkbox" required name="acknowledgeRisk" value="true"
-                       id="acknowledge-suppression-risk" aria-describedby="suppress-warning-details" />
-                <label class="form-check-label" for="acknowledge-suppression-risk">
-                    I understand the affected version remains installed and accept the risk.
-                </label>
-            </div>
-        </div>
+        <p class="fw-semibold mb-1">@Model.AdvisoryTitle</p>
     }
-    <button type="submit" class="btn btn-danger">@Model.ButtonLabel</button>
-    <a asp-action="@Model.CancelAction" class="btn btn-secondary">Cancel</a>
-</form>
+    <p class="mb-4">@Model.Description</p>
+
+    <form method="post" asp-action="@Model.FormAction">
+        @if (!string.IsNullOrEmpty(Model.FieldName))
+        {
+            <input type="hidden" name="@Model.FieldName" value="@Model.FieldValue" />
+        }
+        @if (Model.RequireAcknowledgement)
+        {
+            <section class="rounded-3 mb-4" style="background: var(--btcpay-bg-tile); border: 1px solid var(--btcpay-body-border-light); border-inline-start: .3rem solid var(--btcpay-danger);" aria-labelledby="suppress-warning-title">
+                <div class="d-flex align-items-start gap-3 p-3 p-md-4">
+                    <vc:icon symbol="warning" css-class="text-danger mt-1 flex-shrink-0" />
+                    <div>
+                        <h3 class="h5 mb-2" id="suppress-warning-title">
+                            @(suppressionCanRestoreAccess ? "Suppressing this advisory can restore public access" : "Security Switch will stop enforcing this advisory")
+                        </h3>
+                        <p id="suppress-warning-details" class="mb-0">
+                            The affected version remains installed.
+                            @if (suppressionCanRestoreAccess)
+                            {
+                                <text>Suppressing the last active lockdown advisory can immediately reopen BTCPay Server.</text>
+                            }
+                        </p>
+                    </div>
+                </div>
+                <div class="border-top px-3 px-md-4 py-3">
+                    <div class="form-check mb-0">
+                        <input class="form-check-input" type="checkbox" required name="acknowledgeRisk" value="true"
+                               id="acknowledge-suppression-risk" aria-describedby="suppress-warning-details" />
+                        <label class="form-check-label fw-semibold" for="acknowledge-suppression-risk">
+                            I understand the affected version remains installed and accept the risk.
+                        </label>
+                    </div>
+                </div>
+            </section>
+        }
+        <div class="d-flex flex-wrap gap-2">
+            <a asp-action="@Model.CancelAction" class="btn btn-secondary secswitch-secondary">@Model.CancelLabel</a>
+            <button type="submit" class="btn @(Model.Dangerous || Model.RequireAcknowledgement ? "btn-danger" : "btn-primary secswitch-primary")">@Model.ButtonLabel</button>
+        </div>
+    </form>
+</div>

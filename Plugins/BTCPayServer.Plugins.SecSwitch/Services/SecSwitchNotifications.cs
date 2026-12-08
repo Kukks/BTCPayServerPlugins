@@ -36,9 +36,12 @@ public sealed class SecSwitchNotification : BaseNotification
             vm.Identifier = notification.Identifier;
             vm.Type = notification.NotificationType;
             // The BTCPay notification bell renders plain text. Keep the outcome in the linked audit.
-            var summary = notification.NeedsDecision ? "⚠️ Review security advisory" : "SecSwitch took action";
-            var title = ActionExecutor.Sanitize(notification.Title?.Trim(), maxLength: 88).Trim();
-            vm.Body = title.Length == 0 ? summary : $"{summary} · {title}";
+            var summary = notification.NeedsDecision ? "⚠️ Review security advisory" : "Security Switch took action";
+            const int maxBodyLength = 120;
+            const string separator = " · ";
+            var maxTitleLength = maxBodyLength - summary.Length - separator.Length - "...".Length;
+            var title = ActionExecutor.Sanitize(notification.Title?.Trim(), maxTitleLength).Trim();
+            vm.Body = title.Length == 0 ? summary : summary + separator + title;
             vm.ActionLink = linkGenerator.GetPathByAction(
                 action: nameof(SecSwitchController.Audit),
                 controller: "SecSwitch",

@@ -10,7 +10,7 @@ public static class PolicyResolver
         bool allowFix = true)
     {
         if (!settings.Enabled)
-            return new PolicyDecision(SecSwitchAction.None, "SecSwitch is disabled.");
+            return new PolicyDecision(SecSwitchAction.None, "Security Switch is disabled.");
 
         if (!AdvisoryApplicability.IsApplicable(advisory, state, out var installed, out var reason))
             return new PolicyDecision(SecSwitchAction.None, reason);
@@ -32,9 +32,11 @@ public static class PolicyResolver
         if (hasFix && !allowFix)
             reason += " Automatic update was deferred because the proposed fix could not be checked against all relevant advisories.";
 
-        return settings.AutoApply
+        var mitigationEnabled = isCore ? settings.AutoLockdown : settings.AutoApply;
+        var disabledReason = isCore ? "Automatic lockdown is off." : "The kill switch is off.";
+        return mitigationEnabled
             ? new PolicyDecision(mitigation, reason)
             : new PolicyDecision(SecSwitchAction.Notify,
-                $"The kill switch is off. Review the advisory for {advisory.Identifier}. {reason}", mitigation);
+                $"{disabledReason} Review the advisory for {advisory.Identifier}. {reason}", mitigation);
     }
 }

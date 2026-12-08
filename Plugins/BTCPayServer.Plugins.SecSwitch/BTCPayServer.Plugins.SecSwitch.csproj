@@ -5,7 +5,7 @@
         <Nullable>enable</Nullable>
     </PropertyGroup>
     <PropertyGroup>
-        <Product>SecSwitch</Product>
+        <Product>Security Switch</Product>
         <Description>Subscribe to a security advisory feed and automatically disable, update or lock down vulnerable plugins and BTCPay Server.</Description>
         <Version>1.0.0</Version>
         <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>

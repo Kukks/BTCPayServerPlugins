@@ -1,0 +1,26 @@
+<style>
+    .btn.secswitch-primary {
+        --btcpay-btn-color: #172017;
+        --btcpay-btn-hover-color: #172017;
+        --btcpay-btn-active-color: #172017;
+        --btcpay-btn-hover-bg: var(--btcpay-primary-500);
+        --btcpay-btn-active-bg: var(--btcpay-primary-500);
+        --btcpay-btn-hover-border-color: var(--btcpay-primary-500);
+        --btcpay-btn-active-border-color: var(--btcpay-primary-500);
+    }
+    .btn.secswitch-secondary {
+        --btcpay-btn-color: var(--btcpay-body-text);
+        --btcpay-btn-hover-color: var(--btcpay-body-text);
+        --btcpay-btn-active-color: var(--btcpay-body-text);
+    }
+    .btn.secswitch-outline-danger {
+        --btcpay-btn-color: var(--btcpay-body-text);
+    }
+    .secswitch-form .form-text {
+        color: var(--btcpay-body-text);
+    }
+    :is(.secswitch-primary, .secswitch-secondary, .secswitch-outline-danger):focus-visible {
+        outline: 2px solid var(--btcpay-body-text);
+        outline-offset: 2px;
+    }
+</style>

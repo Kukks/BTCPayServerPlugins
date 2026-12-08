@@ -61,7 +61,8 @@ public class LockdownTests : IDisposable
         await _gate.RefreshAsync();
     }
 
-    async Task<(DefaultHttpContext Context, bool Reached)> Send(string path, string rootPath = "/", string method = "GET")
+    async Task<(DefaultHttpContext Context, bool Reached)> Send(
+        string path, string rootPath = "/", string method = "GET", string? accept = null)
     {
         var provider = new ServiceCollection()
             .AddSingleton<IAuthenticationService>(_authentication)
@@ -70,6 +71,7 @@ public class LockdownTests : IDisposable
         var context = new DefaultHttpContext { RequestServices = provider };
         context.Request.Path = path;
         context.Request.Method = method;
+        context.Request.Headers.Accept = accept;
         context.Response.Body = new MemoryStream();
         var reached = false;
         var middleware = new LockdownMiddleware(
@@ -196,6 +198,7 @@ public class LockdownTests : IDisposable
     [InlineData("/plugins/secswitch/audit", "GET")]
     [InlineData("/plugins/secswitch/suppress", "POST")]
     [InlineData("/plugins/secswitch/update", "POST")]
+    [InlineData("/plugins/secswitch/unlock", "POST")]
     [InlineData("/api/v1/data.json", "GET")]
     [InlineData("/x.js/evil", "GET")]
     [InlineData("/apps/abc/pos/x.js", "GET")]
@@ -214,6 +217,28 @@ public class LockdownTests : IDisposable
         Assert.Equal(StatusCodes.Status503ServiceUnavailable, context.Response.StatusCode);
         Assert.Equal("3600", context.Response.Headers.RetryAfter.ToString());
         Assert.Contains("temporarily unavailable", await Body(context));
+    }
+
+    [Theory]
+    [InlineData("/billing/", "GET", "text/html, application/xhtml+xml", "text/html", true)]
+    [InlineData("/billing/", "HEAD", "text/html", "text/html", false)]
+    [InlineData("/billing/api/v1/stores", "GET", "text/html", "text/plain", true)]
+    [InlineData("/billing/", "POST", "text/html", "text/plain", true)]
+    [InlineData("/billing/", "GET", "text/html;q=0, */*;q=0.5", "text/plain", true)]
+    public async Task Locked_requests_get_a_browser_page_only_when_appropriate(
+        string path, string method, string accept, string mediaType, bool hasBody)
+    {
+        await LockDown();
+
+        var (context, reached) = await Send(path, "/billing", method, accept);
+        Assert.False(reached);
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, context.Response.StatusCode);
+        Assert.Equal(mediaType + "; charset=utf-8", context.Response.ContentType);
+        Assert.Equal("no-store", context.Response.Headers.CacheControl.ToString());
+        var body = await Body(context);
+        Assert.Equal(hasBody, body.Length > 0);
+        if (hasBody && mediaType == "text/html")
+            Assert.Contains("href=\"/billing/login?returnUrl=%2Fbilling%2Fplugins%2Fsecswitch%2Faudit\"", body);
     }
 
     [Theory]
@@ -275,6 +300,7 @@ public class LockdownTests : IDisposable
     [InlineData("/plugins/secswitch/suppress", "GET")]
     [InlineData("/plugins/secswitch/suppress", "POST")]
     [InlineData("/plugins/secswitch/update", "POST")]
+    [InlineData("/plugins/secswitch/unlock", "POST")]
     public async Task A_locked_gate_allows_recovery_using_the_server_admin_cookie(string path, string method)
     {
         await LockDown();
@@ -294,6 +320,9 @@ public class LockdownTests : IDisposable
     [InlineData("/plugins/secswitch", "POST")]
     [InlineData("/plugins/secswitch/unsuppress", "POST")]
     [InlineData("/plugins/secswitch/update", "GET")]
+    [InlineData("/plugins/secswitch/lockdown", "GET")]
+    [InlineData("/plugins/secswitch/lockdown", "POST")]
+    [InlineData("/plugins/secswitch/unlock", "GET")]
     [InlineData("/plugins/secswitch/audit/extra", "GET")]
     [InlineData("/plugins/secswitch/audit", "POST")]
     public async Task A_locked_gate_denies_ordinary_endpoints_even_to_a_server_admin(string path, string method)
@@ -308,14 +337,16 @@ public class LockdownTests : IDisposable
         Assert.Equal(StatusCodes.Status503ServiceUnavailable, context.Response.StatusCode);
     }
 
-    [Fact]
-    public async Task A_locked_gate_blocks_an_authenticated_user_who_is_not_a_server_admin()
+    [Theory]
+    [InlineData("/plugins/secswitch/audit", "GET")]
+    [InlineData("/plugins/secswitch/unlock", "POST")]
+    public async Task A_locked_gate_blocks_an_authenticated_user_who_is_not_a_server_admin(string path, string method)
     {
         await LockDown();
         _authentication.Principal = new ClaimsPrincipal(new ClaimsIdentity(AuthenticationSchemes.Cookie));
         _authorization.Allow = false;
 
-        var (context, reached) = await Send("/plugins/secswitch/audit");
+        var (context, reached) = await Send(path, method: method);
 
         Assert.False(reached);
         Assert.Equal(StatusCodes.Status503ServiceUnavailable, context.Response.StatusCode);
@@ -384,6 +415,27 @@ public class LockdownTests : IDisposable
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => work);
         Assert.True(request.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task Starting_manual_lockdown_does_not_abort_its_own_request()
+    {
+        await Configure(enabled: false);
+        using var request = new CancellationTokenSource();
+        var context = new DefaultHttpContext();
+        context.Features.Set<IHttpRequestLifetimeFeature>(new RequestLifetime(request));
+        context.Request.Path = "/plugins/secswitch/lockdown";
+        context.Request.Method = "POST";
+        var middleware = new LockdownMiddleware(async _ =>
+        {
+            await _settings.UpdateSetting(new SecSwitchLedger { ManualLockdownAt = DateTimeOffset.UtcNow });
+            await _gate.RefreshAsync();
+        }, _gate, new BTCPayServerOptions(), _environment);
+
+        await middleware.InvokeAsync(context);
+
+        Assert.True(await _gate.IsActiveAsync());
+        Assert.False(request.IsCancellationRequested);
     }
 
     sealed class RequestLifetime(CancellationTokenSource request) : IHttpRequestLifetimeFeature

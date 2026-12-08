@@ -20,6 +20,7 @@ namespace BTCPayServer.Plugins.SecSwitch.Tests;
 public class SecSwitchControllerTests
 {
     readonly SettingsRepositoryWithLedgerWriteHook _settings = new();
+    readonly FakeSink _sink = new() { CanUpdateCore = true };
     readonly LedgerStore _ledger;
     readonly LockdownGate _gate;
     readonly SecSwitchController _controller;
@@ -32,7 +33,7 @@ public class SecSwitchControllerTests
     }
 
     SecSwitchController NewController() =>
-        new(_ledger, _gate, NullLogger<SecSwitchController>.Instance)
+        new(_ledger, _gate, _sink, NullLogger<SecSwitchController>.Instance)
         {
             TempData = new TempDataDictionary(new DefaultHttpContext(), new NullTempDataProvider())
         };
@@ -81,6 +82,7 @@ public class SecSwitchControllerTests
         Assert.True(model.Enabled);
         Assert.Null(model.GetFeedUrl());
         Assert.True(model.AutoApply);
+        Assert.True(model.AutoLockdown);
         Assert.False(model.AutoUpdateCore);
         Assert.Empty(model.AutoUpdatePlugins);
     }
@@ -102,6 +104,7 @@ public class SecSwitchControllerTests
         var model = Assert.IsType<SecSwitchSettings>(Assert.IsType<ViewResult>(await _controller.Settings()).Model);
         Assert.True(model.Enabled);
         Assert.False(model.AutoApply);
+        Assert.False(model.AutoLockdown);
         Assert.False(model.AutoUpdateCore);
         Assert.Empty(model.AutoUpdatePlugins);
         Assert.Null(model.FeedUrl);
@@ -115,6 +118,7 @@ public class SecSwitchControllerTests
         {
             Enabled = true,
             AutoApply = false,
+            AutoLockdown = true,
             FeedUrl = " https://example.test/a.json ",
             AutoUpdateCore = true,
             AutoUpdatePlugins = ["BTCPayServer.Plugins.One", "btcpayserver.plugins.one", ""],
@@ -127,6 +131,7 @@ public class SecSwitchControllerTests
         var saved = (await _settings.GetSettingAsync<SecSwitchSettings>())!;
         Assert.True(saved.Enabled);
         Assert.False(saved.AutoApply);
+        Assert.True(saved.AutoLockdown);
         Assert.True(saved.AutoUpdateCore);
         Assert.Equal(["BTCPayServer.Plugins.One"], saved.AutoUpdatePlugins);
         Assert.True(saved.IsPluginAutoUpdateEnabled("btcpayserver.plugins.one"));
@@ -135,6 +140,29 @@ public class SecSwitchControllerTests
         Assert.NotNull(saved.PolicyRevision);
         Assert.NotEqual(postedRevision, saved.PolicyRevision);
         Assert.NotNull(_controller.TempData[WellKnownTempData.SuccessMessage]);
+    }
+
+    [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true)]
+    public async Task Unavailable_host_blocks_new_core_update_opt_in(bool saved, bool requested, bool accepted)
+    {
+        _sink.CanUpdateCore = false;
+        await _settings.UpdateSetting(new SecSwitchSettings { AutoUpdateCore = saved });
+        var posted = new SecSwitchSettings { AutoUpdateCore = requested };
+
+        var result = await _controller.Settings(posted);
+
+        if (accepted)
+            Assert.IsType<RedirectToActionResult>(result);
+        else
+        {
+            Assert.False(Assert.IsType<SecSwitchSettings>(Assert.IsType<ViewResult>(result).Model).AutoUpdateCore);
+            Assert.Single(_controller.ModelState[nameof(SecSwitchSettings.AutoUpdateCore)]!.Errors);
+        }
+        Assert.Equal(accepted ? requested : saved, (await _ledger.GetPolicyAsync()).AutoUpdateCore);
     }
 
     [Theory]
@@ -154,26 +182,31 @@ public class SecSwitchControllerTests
     }
 
     [Fact]
-    public async Task Mvc_binding_accepts_plugin_checkboxes_and_ignores_posted_policy_revision()
+    public async Task Mvc_binding_accepts_protection_and_update_checkboxes_and_ignores_posted_policy_revision()
     {
         using var services = new ServiceCollection().AddLogging().AddMvcCore().Services.BuildServiceProvider();
         var metadata = services.GetRequiredService<IModelMetadataProvider>().GetMetadataForType(typeof(SecSwitchSettings));
         var fields = new Dictionary<string, StringValues>
         {
             [nameof(SecSwitchSettings.Enabled)] = "false",
-            [nameof(SecSwitchSettings.AutoApply)] = "false",
+            [nameof(SecSwitchSettings.AutoApply)] = new StringValues(["true", "false"]),
+            [nameof(SecSwitchSettings.AutoLockdown)] = "false",
             [nameof(SecSwitchSettings.AutoUpdateCore)] = new StringValues(["true", "false"]),
             [nameof(SecSwitchSettings.AutoUpdatePlugins)] = new StringValues(["Example.Plugin.One", "Example.Plugin.Two"]),
             [nameof(SecSwitchSettings.PolicyRevision)] = Guid.NewGuid().ToString()
         };
         var settings = await BindFormAsync();
         Assert.False(settings.Enabled);
-        Assert.False(settings.AutoApply);
+        Assert.True(settings.AutoApply);
+        Assert.False(settings.AutoLockdown);
         Assert.True(settings.AutoUpdateCore);
         Assert.Equal(["Example.Plugin.One", "Example.Plugin.Two"], settings.AutoUpdatePlugins);
         Assert.Null(settings.PolicyRevision);
         await _controller.Settings(settings);
-        Assert.Equal(settings.AutoUpdatePlugins, (await _settings.GetSettingAsync<SecSwitchSettings>())!.AutoUpdatePlugins);
+        var saved = (await _settings.GetSettingAsync<SecSwitchSettings>())!;
+        Assert.True(saved.AutoApply);
+        Assert.False(saved.AutoLockdown);
+        Assert.Equal(settings.AutoUpdatePlugins, saved.AutoUpdatePlugins);
 
         fields.Remove(nameof(SecSwitchSettings.AutoUpdatePlugins));
         await _controller.Settings(await BindFormAsync());
@@ -195,29 +228,29 @@ public class SecSwitchControllerTests
     [Fact]
     public async Task Settings_cannot_be_viewed_or_changed_during_lockdown()
     {
-        await _settings.UpdateSetting(new SecSwitchSettings { Enabled = true });
+        await _settings.UpdateSetting(new SecSwitchSettings { AutoApply = false, AutoLockdown = true });
         await Lock();
         await _gate.RefreshAsync();
         Assert.True(await _gate.IsActiveAsync());
 
         var page = Assert.IsType<StatusCodeResult>(await _controller.Settings());
-        var save = Assert.IsType<StatusCodeResult>(await _controller.Settings(new SecSwitchSettings { Enabled = false }));
+        var save = Assert.IsType<StatusCodeResult>(await _controller.Settings(new SecSwitchSettings { AutoLockdown = false }));
 
         Assert.Equal(StatusCodes.Status503ServiceUnavailable, page.StatusCode);
         Assert.Equal(StatusCodes.Status503ServiceUnavailable, save.StatusCode);
-        Assert.True((await _settings.GetSettingAsync<SecSwitchSettings>())!.Enabled);
+        Assert.True((await _settings.GetSettingAsync<SecSwitchSettings>())!.AutoLockdown);
         Assert.True(await _gate.IsActiveAsync());
     }
 
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
-    public async Task Disabling_checks_or_the_kill_switch_clears_stale_locks(bool enabled, bool autoApply)
+    public async Task Disabling_checks_or_automatic_lockdown_clears_stale_locks(bool enabled, bool autoLockdown)
     {
-        await _settings.UpdateSetting(new SecSwitchSettings { AutoApply = false });
+        await _settings.UpdateSetting(new SecSwitchSettings { AutoLockdown = false });
         await Lock();
 
-        await _controller.Settings(new SecSwitchSettings { Enabled = enabled, AutoApply = autoApply });
+        await _controller.Settings(new SecSwitchSettings { Enabled = enabled, AutoLockdown = autoLockdown });
         Assert.False((await _ledger.GetAsync()).Entries["core-1"].LockedDown);
 
         await _controller.Settings(new SecSwitchSettings());
@@ -373,6 +406,58 @@ public class SecSwitchControllerTests
         var result = Assert.IsType<ViewResult>(await _controller.Audit());
 
         Assert.True(Assert.IsType<bool>(result.ViewData["SecSwitchRecoveryMode"]));
+    }
+
+    [Fact]
+    public async Task Manual_lockdown_persists_without_an_advisory_feed_or_automatic_checks()
+    {
+        await _settings.UpdateSetting(new SecSwitchSettings { Enabled = false, AutoLockdown = false });
+        Assert.IsType<ViewResult>(await _controller.ManualLockdownConfirm());
+        Assert.Null((await _ledger.GetAsync()).ManualLockdownAt);
+        Assert.False(await _gate.IsActiveAsync());
+
+        var start = Assert.IsType<RedirectToActionResult>(await _controller.StartManualLockdown());
+
+        Assert.Equal(nameof(SecSwitchController.Audit), start.ActionName);
+        var startedAt = Assert.IsType<DateTimeOffset>((await _ledger.GetAsync()).ManualLockdownAt);
+        Assert.True(await _gate.IsActiveAsync());
+        var restartedGate = new LockdownGate(_ledger, NullLogger<LockdownGate>.Instance);
+        Assert.True(await restartedGate.IsActiveAsync());
+
+        var end = Assert.IsType<RedirectToActionResult>(await _controller.EndManualLockdown(startedAt));
+
+        Assert.Equal(nameof(SecSwitchController.Audit), end.ActionName);
+        Assert.Null((await _ledger.GetAsync()).ManualLockdownAt);
+        Assert.False(await _gate.IsActiveAsync());
+    }
+
+    [Fact]
+    public async Task Manual_lockdown_can_only_be_ended_by_a_matching_start_time()
+    {
+        await _controller.StartManualLockdown();
+        var startedAt = Assert.IsType<DateTimeOffset>((await _ledger.GetAsync()).ManualLockdownAt);
+
+        await _controller.EndManualLockdown(null);
+        await _controller.EndManualLockdown(startedAt.AddMinutes(-1));
+
+        Assert.Equal(startedAt, (await _ledger.GetAsync()).ManualLockdownAt);
+        Assert.True(await _gate.IsActiveAsync());
+    }
+
+    [Fact]
+    public async Task Ending_manual_lockdown_does_not_clear_an_advisory_lockdown()
+    {
+        await _controller.StartManualLockdown();
+        var startedAt = Assert.IsType<DateTimeOffset>((await _ledger.GetAsync()).ManualLockdownAt);
+        await Lock();
+
+        await _controller.EndManualLockdown(startedAt);
+
+        var policy = await _ledger.GetAsync();
+        Assert.Null(policy.ManualLockdownAt);
+        Assert.True(policy.Entries["core-1"].LockedDown);
+        Assert.False(policy.Entries["core-1"].Suppressed);
+        Assert.True(await _gate.IsActiveAsync());
     }
 
     [Fact]

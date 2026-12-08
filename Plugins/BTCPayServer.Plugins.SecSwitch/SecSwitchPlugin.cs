@@ -2,9 +2,11 @@ using System;
 using System.Net.Http;
 using BTCPayServer.Abstractions.Contracts;
 using BTCPayServer.Abstractions.Models;
+using BTCPayServer.HostedServices;
 using BTCPayServer.Plugins.SecSwitch.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace BTCPayServer.Plugins.SecSwitch;
 
@@ -31,7 +33,18 @@ public class SecSwitchPlugin : BaseBTCPayServerPlugin
         services.AddSingleton<ActionExecutor>();
         services.AddSingleton<SecSwitchMonitor>();
         services.AddSingleton<INotificationHandler, SecSwitchNotification.Handler>();
-        services.AddScheduledTask<SecSwitchPeriodicTask>(TimeSpan.FromHours(1));
+        services.AddSingleton<SecSwitchPeriodicTask>();
+        services.AddTransient(provider =>
+        {
+            var interval = TimeSpan.FromHours(1);
+            if (provider.GetService<IWebHostEnvironment>()?.IsDevelopment() is true &&
+                int.TryParse(Environment.GetEnvironmentVariable("SECSWITCH_DEV_POLL_SECONDS"), out var seconds) &&
+                seconds is >= 1 and <= 3600)
+            {
+                interval = TimeSpan.FromSeconds(seconds);
+            }
+            return new ScheduledTask(typeof(SecSwitchPeriodicTask), interval);
+        });
 
         base.Execute(services);
     }

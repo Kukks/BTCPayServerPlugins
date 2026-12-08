@@ -11,6 +11,7 @@ public sealed class SecSwitchLedger
     public Guid? LastPollPolicyRevision { get; set; }
     public int LastPollSkippedEntries { get; set; }
     public DateTimeOffset? LastCoreUpdateAt { get; set; }
+    public DateTimeOffset? ManualLockdownAt { get; set; }
 
     /// <summary>Null when the last poll succeeded.</summary>
     public string? LastPollError { get; set; }

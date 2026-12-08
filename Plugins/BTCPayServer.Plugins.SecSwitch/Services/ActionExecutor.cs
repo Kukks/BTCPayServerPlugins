@@ -92,7 +92,7 @@ public sealed class ActionExecutor(IActionSink sink, ILogger<ActionExecutor> log
             {
                 PluginUpdateQueueResult.Queued => new ActionOutcome(true, $"Queued update to {target}.", RestartNeeded: true),
                 PluginUpdateQueueResult.AlreadyQueued => new ActionOutcome(true, $"The update to {target} is already queued. Restart BTCPay Server to apply it.", AlreadyQueued: true),
-                PluginUpdateQueueResult.PolicyChanged => new ActionOutcome(false, $"Current SecSwitch policy does not authorize the update to {target}."),
+                PluginUpdateQueueResult.PolicyChanged => new ActionOutcome(false, $"Current Security Switch policy does not authorize the update to {target}."),
                 _ => new ActionOutcome(false, $"Failed to queue the update to {target}: no installed plugin matches that identifier unambiguously.")
             };
         }

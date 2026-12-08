@@ -101,7 +101,7 @@ public sealed class LedgerStore(ISettingsRepository settingsRepository)
     }
 
     /// <summary>
-    /// Lock flags only mean something while SecSwitch is enabled and automatic; dropping them otherwise keeps
+    /// Lock flags only mean something while automatic lockdown is enabled; dropping them otherwise keeps
     /// stale ones from resurfacing (and from lying in the banner) when the settings change back.
     /// </summary>
     public Task<bool> ClearLocksAsync(string reason) => MutateAsync(ledger =>
@@ -116,6 +116,22 @@ public sealed class LedgerStore(ISettingsRepository settingsRepository)
             entry.RecordedAt = DateTimeOffset.UtcNow;
         }
         return locked.Count > 0;
+    });
+
+    public Task<bool> StartManualLockdownAsync() => MutateAsync(ledger =>
+    {
+        if (ledger.ManualLockdownAt is not null)
+            return false;
+        ledger.ManualLockdownAt = DateTimeOffset.UtcNow;
+        return true;
+    });
+
+    public Task<bool> EndManualLockdownAsync(DateTimeOffset startedAt) => MutateAsync(ledger =>
+    {
+        if (ledger.ManualLockdownAt != startedAt)
+            return false;
+        ledger.ManualLockdownAt = null;
+        return true;
     });
 
     public Task RecordPollAsync(DateTimeOffset at, string? error, string? feedUrl = null, Guid? policyRevision = null,

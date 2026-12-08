@@ -78,17 +78,17 @@ public class PolicyResolverTests
     }
 
     [Theory]
-    [InlineData("Plug", "<1.2.3", "1.2.3", SecSwitchAction.DisablePlugin)]
-    [InlineData("Plug", "<1.2.3", null, SecSwitchAction.DisablePlugin)]
-    [InlineData("BTCPayServer", "<9.0.0", null, SecSwitchAction.Lockdown)]
+    [InlineData("Plug", "<1.2.3", "1.2.3", SecSwitchAction.DisablePlugin, "The kill switch is off.")]
+    [InlineData("Plug", "<1.2.3", null, SecSwitchAction.DisablePlugin, "The kill switch is off.")]
+    [InlineData("BTCPayServer", "<9.0.0", null, SecSwitchAction.Lockdown, "Automatic lockdown is off.")]
     public void Manual_mode_downgrades_any_action_to_notify_and_keeps_the_intended_one(
-        string identifier, string affected, string? fixedVersion, SecSwitchAction intended)
+        string identifier, string affected, string? fixedVersion, SecSwitchAction intended, string reason)
     {
         var decision = Resolve(Adv(identifier: identifier, affected: affected, fixedVersion: fixedVersion), State(), Settings(autoApply: false));
 
         Assert.Equal(SecSwitchAction.Notify, decision.Action);
         Assert.Equal(intended, decision.IntendedAction);
-        Assert.Contains("kill switch is off", decision.Reason);
+        Assert.StartsWith(reason, decision.Reason);
     }
 
     [Theory]
