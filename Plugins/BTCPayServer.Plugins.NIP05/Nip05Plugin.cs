@@ -3,6 +3,7 @@ using BTCPayServer.Abstractions.Contracts;
 using BTCPayServer.Abstractions.Models;
 using BTCPayServer.Abstractions.Services;
 using BTCPayServer.Lightning;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NNostr.Client;
@@ -26,6 +27,7 @@ namespace BTCPayServer.Plugins.NIP05
             applicationBuilder.TryAddSingleton<NostrClientPool>();
             applicationBuilder.AddSingleton<Zapper>();
             applicationBuilder.AddHostedService(sp => sp.GetRequiredService<Zapper>());
+            applicationBuilder.Configure<MvcOptions>(options => options.Filters.Add<NwcConnectionStringFilter>());
             applicationBuilder.AddSingleton<NostrWalletConnectLightningConnectionStringHandler>();
             applicationBuilder.AddSingleton<ILightningConnectionStringHandler>(provider => provider.GetRequiredService<NostrWalletConnectLightningConnectionStringHandler>());
 
