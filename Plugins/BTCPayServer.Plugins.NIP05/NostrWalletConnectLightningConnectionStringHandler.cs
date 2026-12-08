@@ -11,6 +11,7 @@ namespace BTCPayServer.Plugins.NIP05;
 
 public class NostrWalletConnectLightningConnectionStringHandler : ILightningConnectionStringHandler
 {
+    internal const string WrappedPrefix = "type=nwc;key=";
     private readonly NostrClientPool _nostrClientPool;
     private readonly Microsoft.Extensions.Logging.ILogger<NostrWalletConnectLightningClient> _logger;
 
@@ -22,18 +23,13 @@ public class NostrWalletConnectLightningConnectionStringHandler : ILightningConn
     }
     public ILightningClient? Create(string connectionString, Network network, out string? error)
     {
-        
-        
-        if (!connectionString.StartsWith(NIP47.UriScheme, StringComparison.OrdinalIgnoreCase) && !connectionString.StartsWith("type=nwc;key="))
-        {
-            error = null;
-            return null;
-        }
+        var wrapped = connectionString.StartsWith(WrappedPrefix, StringComparison.Ordinal);
+        if (wrapped)
+            connectionString = connectionString[WrappedPrefix.Length..];
 
-        connectionString = connectionString.Replace("type=nwc;key=", "");
         if (!connectionString.StartsWith(NIP47.UriScheme, StringComparison.OrdinalIgnoreCase))
         {
-            error = $"Invalid nostr wallet connect uri (must start with {NIP47.UriScheme})";
+            error = wrapped ? $"Invalid nostr wallet connect uri (must start with {NIP47.UriScheme})" : null;
             return null;
         }
 
