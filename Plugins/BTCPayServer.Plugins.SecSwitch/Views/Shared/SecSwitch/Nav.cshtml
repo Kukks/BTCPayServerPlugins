@@ -1,0 +1,9 @@
+@using BTCPayServer.Client
+@{
+    var isActive = string.Equals(ViewContext.RouteData.Values["controller"]?.ToString(), "SecSwitch", StringComparison.OrdinalIgnoreCase);
+}
+
+<li permission="@Policies.CanModifyServerSettings">
+    <a class="dropdown-item@(isActive ? " active" : "")"
+       asp-area="" asp-controller="SecSwitch" asp-action="Settings" id="SecSwitchNav">Security Switch</a>
+</li>

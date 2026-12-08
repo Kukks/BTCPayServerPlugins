@@ -1,0 +1,183 @@
+@model BTCPayServer.Plugins.SecSwitch.Models.SecSwitchSettings
+@using System
+@using System.Linq
+@using BTCPayServer.Abstractions.Contracts
+@using BTCPayServer.Configuration
+@using BTCPayServer.Plugins.SecSwitch.Models
+@using BTCPayServer.Plugins.SecSwitch.Services
+@using Microsoft.Extensions.Options
+@inject LedgerStore Ledger
+@inject IActionSink ActionSink
+@inject System.Collections.Generic.IEnumerable<IBTCPayServerPlugin> InstalledPlugins
+@inject IOptions<DataDirectories> DataDirectories
+@{
+    ViewData["Title"] = "Security Switch";
+    var feedUrl = Model.GetFeedUrl();
+    var canUpdateCore = ActionSink.CanUpdateCore;
+    var ledger = await Ledger.GetAsync();
+    var pluginOptions = InstalledPlugins
+        .Where(plugin => !plugin.SystemPlugin && BtcPayActionSink.TryResolveInstalledDirectory(
+            DataDirectories.Value.PluginDir, plugin.Identifier, out _, out _))
+        .Select(plugin => new { plugin.Identifier, plugin.Name })
+        .Concat((Model.AutoUpdatePlugins ?? [])
+            .Where(identifier => !string.IsNullOrWhiteSpace(identifier))
+            .Select(identifier => new { Identifier = identifier, Name = $"{identifier} (unavailable)" }))
+        .DistinctBy(plugin => plugin.Identifier, StringComparer.OrdinalIgnoreCase)
+        .OrderBy(plugin => plugin.Name, StringComparer.CurrentCultureIgnoreCase)
+        .ToArray();
+}
+
+@section PageHeadContent {
+    <partial name="_ActionStyles" />
+}
+
+<div class="sticky-header d-flex flex-wrap align-items-center gap-3">
+    <h2 class="me-auto">Security Switch</h2>
+    <div>
+        <a asp-action="ManualLockdownConfirm" class="btn btn-outline-danger secswitch-outline-danger">Turn on lockdown mode</a>
+        <a asp-action="Audit" class="btn btn-outline-secondary secswitch-secondary">Audit log</a>
+    </div>
+</div>
+<partial name="_StatusMessage" />
+
+<form method="post" class="secswitch-form" style="max-width: 72rem;">
+    <div class="row g-4 g-xl-5">
+        <div class="col-12 col-xl-7">
+            <section aria-labelledby="secswitch-advisories">
+                <h3 id="secswitch-advisories" class="h5 mb-3">Advisory monitoring</h3>
+                <div class="form-check mb-3">
+                    <input asp-for="Enabled" type="checkbox" class="form-check-input" />
+                    <label asp-for="Enabled" class="form-check-label">Check advisories and notify server admins</label>
+                </div>
+                <div class="form-group">
+                    <label asp-for="FeedUrl" class="form-label">Advisory feed URL</label>
+                    <input asp-for="FeedUrl" class="form-control" placeholder="@SecSwitchSettings.ProposedFeedUrl"
+                           inputmode="url" spellcheck="false" aria-describedby="secswitch-feed-help secswitch-feed-validation" />
+                    <div id="secswitch-feed-help" class="form-text">
+                        Use a direct HTTPS URL from a publisher you trust to trigger advisory actions.
+                    </div>
+                    <span id="secswitch-feed-validation" asp-validation-for="FeedUrl" class="text-danger"></span>
+                </div>
+
+                @if (!Model.Enabled)
+                {
+                    <p class="small mt-3 mb-0" role="status">Advisory checks are off.</p>
+                }
+                else if (!ViewData.ModelState.TryGetValue(nameof(Model.FeedUrl), out var feedField) || feedField.Errors.Count == 0)
+                {
+                    if (feedUrl is null)
+                    {
+                        <div class="mt-3 p-3 border rounded-3 bg-body-tertiary small" role="status">
+                            <strong>No feed configured.</strong> The official BTCPay feed is pending publication. Enter a trusted feed URL to start checking.
+                        </div>
+                    }
+                    else if (AdvisoryFeed.IsSupportedFeedUrl(feedUrl))
+                    {
+                        if (ledger.LastPollAt is not { } lastPollAt || !string.Equals(ledger.LastPollFeedUrl, feedUrl, StringComparison.Ordinal))
+                        {
+                            <p class="small mt-3 mb-0" role="status">Waiting for the first check of this feed.</p>
+                        }
+                        else if (ledger.LastPollPolicyRevision != Model.PolicyRevision)
+                        {
+                            <p class="small mt-3 mb-0" role="status">Waiting for the next check with these settings.</p>
+                        }
+                        else if (ledger.LastPollError is not null)
+                        {
+                            <div class="mt-3 p-3 border-start border-4 border-danger rounded-end bg-body-tertiary small text-break" role="status">
+                                <strong>Last feed check failed.</strong>
+                                <time class="d-block mb-1" datetime="@lastPollAt.ToString("O")">@lastPollAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'")</time>
+                                <div>@ledger.LastPollError</div>
+                            </div>
+                        }
+                        else if (ledger.LastPollSkippedEntries > 0)
+                        {
+                            <div class="mt-3 p-3 border-start border-4 border-warning rounded-end bg-body-tertiary small" role="status">
+                                <strong>Skipped malformed entries (@ledger.LastPollSkippedEntries).</strong>
+                                <time class="d-block mb-1" datetime="@lastPollAt.ToString("O")">@lastPollAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'")</time>
+                                <div>Routine automatic updates were paused for this check.</div>
+                            </div>
+                        }
+                        else
+                        {
+                            <p class="small mt-3 mb-0" role="status">
+                                <span class="btcpay-status btcpay-status--enabled me-1" aria-hidden="true"></span>
+                                <strong>Feed checked</strong>
+                                <time class="ms-1" datetime="@lastPollAt.ToString("O")">@lastPollAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm 'UTC'")</time>
+                            </p>
+                        }
+                    }
+                }
+            </section>
+
+            <section class="border-top mt-4 pt-4" aria-labelledby="secswitch-kill-switch">
+                <h3 id="secswitch-kill-switch" class="h5 mb-3">Kill switch</h3>
+                <div class="form-check mb-3">
+                    <input asp-for="AutoApply" type="checkbox" class="form-check-input" aria-describedby="secswitch-kill-switch-help" />
+                    <label asp-for="AutoApply" class="form-check-label">Disable affected plugins</label>
+                    <div id="secswitch-kill-switch-help" class="form-text">Disabling a plugin can restart BTCPay Server.</div>
+                </div>
+                <div class="d-flex align-items-start gap-2 p-3 border-start border-4 border-warning rounded-end bg-body-tertiary">
+                    <vc:icon symbol="warning" css-class="mt-1 flex-shrink-0" />
+                    <div class="form-check">
+                        <input asp-for="AutoLockdown" type="checkbox" class="form-check-input" aria-describedby="secswitch-lockdown-help" />
+                        <label asp-for="AutoLockdown" class="form-check-label fw-semibold">Lock down an affected BTCPay Server</label>
+                        <div id="secswitch-lockdown-help" class="form-text">
+                            A matching core advisory puts BTCPay Server in recovery mode. Ordinary requests return HTTP 503, even after a restart.
+                            Server admins can sign in to review advisories, suppress an advisory after confirming the risk, or update the server.
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <div class="col-12 col-xl-5">
+            <div class="p-3 p-sm-4 border rounded-3 bg-body-tertiary">
+                <h3 id="secswitch-auto-updates" class="h5 mb-2">Automatic updates</h3>
+                <fieldset aria-labelledby="secswitch-auto-updates">
+                    <p class="small mb-3">
+                        Select each component to opt in. Updates require a successful advisory check and can restart BTCPay Server.
+                    </p>
+                    <div class="form-check">
+                        <input asp-for="AutoUpdateCore" type="checkbox" class="form-check-input"
+                               disabled="@(!canUpdateCore && !Model.AutoUpdateCore)"
+                               aria-describedby="@(!canUpdateCore ? "secswitch-core-update-help" : null)" />
+                        <label asp-for="AutoUpdateCore" class="form-check-label">BTCPay Server</label>
+                        @if (!canUpdateCore)
+                        {
+                            <div id="secswitch-core-update-help" class="form-text">
+                                Automatic updates are unavailable on this host.
+                                @if (Model.AutoUpdateCore)
+                                {
+                                    <text>You can turn off your saved preference.</text>
+                                }
+                            </div>
+                        }
+                        <span asp-validation-for="AutoUpdateCore" class="text-danger"></span>
+                    </div>
+                    <div class="border-top mt-3 pt-3">
+                        <h4 class="h6 mb-2">Plugins</h4>
+                        @if (pluginOptions.Length == 0)
+                        {
+                            <p class="small mb-0">There are no plugins available for automatic updates.</p>
+                        }
+                        @for (var index = 0; index < pluginOptions.Length; index++)
+                        {
+                            var plugin = pluginOptions[index];
+                            var inputId = $"sec-switch-auto-update-{index}";
+                            <div class="form-check">
+                                <input name="@nameof(Model.AutoUpdatePlugins)" value="@plugin.Identifier"
+                                       id="@inputId" type="checkbox" class="form-check-input"
+                                       checked="@Model.IsPluginAutoUpdateEnabled(plugin.Identifier)" />
+                                <label for="@inputId" class="form-check-label text-break">@plugin.Name</label>
+                            </div>
+                        }
+                    </div>
+                </fieldset>
+            </div>
+        </div>
+    </div>
+
+    <div class="border-top mt-4 pt-3">
+        <button type="submit" class="btn btn-primary">Save settings</button>
+    </div>
+</form>
