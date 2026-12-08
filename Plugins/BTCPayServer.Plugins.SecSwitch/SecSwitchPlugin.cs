@@ -3,10 +3,13 @@ using System.Net.Http;
 using BTCPayServer.Abstractions.Contracts;
 using BTCPayServer.Abstractions.Models;
 using BTCPayServer.HostedServices;
+using BTCPayServer.Plugins.SecSwitch.Models;
 using BTCPayServer.Plugins.SecSwitch.Services;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using NBitcoin;
 
 namespace BTCPayServer.Plugins.SecSwitch;
 
@@ -26,7 +29,18 @@ public class SecSwitchPlugin : BaseBTCPayServerPlugin
         // would pin one handler (and its DNS result) for the life of the process.
         services.AddHttpClient(SecSwitchPeriodicTask.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
-        services.AddSingleton<LedgerStore>();
+        services.AddSingleton(provider =>
+        {
+            var regtest = provider.GetRequiredService<BTCPayNetworkProvider>().NetworkType == ChainName.Regtest;
+            var port = 8445;
+            if (regtest && provider.GetService<IWebHostEnvironment>()?.IsDevelopment() is true &&
+                int.TryParse(provider.GetService<IConfiguration>()?["SECSWITCH_DEV_FEED_PORT"], out var devPort) &&
+                devPort is >= 1 and <= 65535)
+                port = devPort;
+
+            var feedUrl = regtest ? $"https://localhost:{port}/advisories.json" : SecSwitchSettings.DefaultFeedUrl;
+            return new LedgerStore(provider.GetRequiredService<ISettingsRepository>(), feedUrl);
+        });
         services.AddSingleton<LockdownGate>();
         services.AddTransient<IStartupFilter, LockdownStartupFilter>();
         services.AddSingleton<IActionSink, BtcPayActionSink>();

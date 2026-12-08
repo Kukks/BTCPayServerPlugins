@@ -8,7 +8,7 @@ using BTCPayServer.Plugins.SecSwitch.Models;
 
 namespace BTCPayServer.Plugins.SecSwitch.Services;
 
-public sealed class LedgerStore(ISettingsRepository settingsRepository)
+public sealed class LedgerStore(ISettingsRepository settingsRepository, string defaultFeedUrl = SecSwitchSettings.DefaultFeedUrl)
 {
     // Static: LedgerStore instances share one persisted ledger, so they must share one gate.
     static readonly SemaphoreSlim Gate = new(1, 1);
@@ -16,13 +16,15 @@ public sealed class LedgerStore(ISettingsRepository settingsRepository)
     // BTCPay's repository can fill its cache after a concurrent write invalidates it.
     static readonly SemaphoreSlim PolicyCacheGate = new(1, 1);
 
+    public string DefaultFeedUrl { get; } = defaultFeedUrl;
+
     public async Task<SecSwitchSettings> GetPolicyAsync()
     {
         await PolicyCacheGate.WaitAsync();
         try
         {
             return await settingsRepository.GetSettingAsync<SecSwitchSettings>() ??
-                   new SecSwitchSettings { FeedUrl = SecSwitchSettings.DefaultFeedUrl };
+                   new SecSwitchSettings { FeedUrl = DefaultFeedUrl };
         }
         finally
         {

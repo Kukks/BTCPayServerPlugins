@@ -7,7 +7,7 @@ Security Switch checks an advisory feed every hour and sends matching advisories
 | Setting | Default | Behavior |
 | --- | --- | --- |
 | Check advisories and notify server admins | On | Poll the configured feed and report matching advisories and actions. |
-| Advisory feed URL | Official BTCPay feed | Use a trusted HTTPS feed. Clear the URL to stop polling. |
+| Advisory feed URL | Official BTCPay feed, localhost on regtest | Use a trusted HTTPS feed. Clear the URL to stop polling. |
 | Disable affected plugins | On | Disable a plugin when an advisory applies. |
 | Lock down an affected BTCPay Server | On | Enter recovery mode when a core advisory applies. |
 | Automatically update BTCPay Server | Off | Allow updates through the deployment's `btcpay-host update` command when available. |
@@ -23,11 +23,21 @@ BTCPay's notification preferences apply. Security Switch records delivery work i
 
 The BTCPay Server advisory repository publishes a public index and advisory pages, an RSS feed at `rss.xml`, and the JSON feed at `advisories.json`. [Advisory repository](https://github.com/btcpayserver/advisories)
 
-Security Switch uses the official feed when there are no saved settings. If you already saved settings with an empty feed URL or the retired placeholder, enter the official URL to start polling. You can also set a trusted, direct HTTPS URL. The settings page shows the last poll result. Security Switch refuses redirects, caps the response at 1 MiB and allows 30 seconds for a fetch. [Official BTCPay feed](https://btcpayserver.github.io/advisories/advisories.json)
+Outside regtest, Security Switch uses the official feed when there are no saved settings. If you already saved settings with an empty feed URL or the retired placeholder, enter the official URL to start polling. You can also set a trusted, direct HTTPS URL. The settings page shows the last poll result. Security Switch refuses redirects, caps the response at 1 MiB and allows 30 seconds for a fetch. [Official BTCPay feed](https://btcpayserver.github.io/advisories/advisories.json)
 
 The feed is the authority. Protect the advisory repository and its Pages deployment with required reviews. The feed identifies affected components and versions. Local settings determine the action.
 
-For a local regtest instance, configure a trusted HTTPS feed on localhost. To check changes while the server is running, start BTCPay with `ASPNETCORE_ENVIRONMENT=Development` and `SECSWITCH_DEV_POLL_SECONDS=5`. The override accepts 1–3600 seconds. The default interval is one hour.
+### Run the regtest demo
+
+From the repository root, initialize the BTCPay Server submodule and start Docker. The launcher uses PowerShell 7.3 or later, Node.js 24.12 or later, the .NET 10 SDK, and a trusted ASP.NET localhost development certificate (`dotnet dev-certs https --trust`).
+
+```powershell
+pwsh -NoProfile -File ./dev/SecSwitch/Start-Regtest.ps1
+```
+
+The launcher builds Security Switch, starts isolated regtest dependencies, and runs BTCPay alongside the HTTPS demo advisory manager. Create a test admin at [local BTCPay Server](https://localhost:14144/) and open **Security Switch**. A fresh regtest policy uses `https://localhost:8445/advisories.json`. Saved URLs and cleared fields take precedence.
+
+Use the [demo manager](https://localhost:8445/manage/) to publish or withdraw fictional advisories. The feed starts empty and the launcher checks it every five seconds. Use `-HttpPort` and `-AdvisoryPort` to run a second isolated session, and `-SkipBuild` to reuse current Debug binaries. Ctrl+C stops the web processes. The launcher prints the Compose project name so its regtest containers can be stopped separately.
 
 ## Feed format
 

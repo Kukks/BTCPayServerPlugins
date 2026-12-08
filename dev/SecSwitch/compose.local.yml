@@ -1,0 +1,17 @@
+services:
+  bitcoind:
+    ports: !reset []
+  postgres:
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+    ports: !override
+      - "127.0.0.1::5432"
+  nbxplorer:
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports: !override
+      - "127.0.0.1::32838"
