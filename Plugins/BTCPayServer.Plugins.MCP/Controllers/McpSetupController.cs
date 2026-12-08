@@ -9,6 +9,7 @@ using BTCPayServer.Security.Greenfield;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Newtonsoft.Json;
 
 namespace BTCPayServer.Plugins.MCP.Controllers;
 
@@ -57,7 +58,7 @@ public class McpSetupController : Controller
         var key = APIKeyRepository.New();
         key.UserId = userId;
         key.Label = "MCP";
-        key.SetBlob(new APIKeyBlob
+        key.SetBlob((APIKeyBlob)new McpApiKeyBlob
         {
             Permissions = new[] { Policies.Unrestricted },
             ApplicationIdentifier = AppId
@@ -94,6 +95,12 @@ public class McpSetupController : Controller
         {
             UserId = new[] { userId }
         });
-        return keys.FirstOrDefault(k => k.GetBlob()?.ApplicationIdentifier == AppId);
+        return keys.FirstOrDefault(k => k.Blob2 is not null &&
+            JsonConvert.DeserializeObject<McpApiKeyBlob>(k.Blob2)?.ApplicationIdentifier == AppId);
+    }
+
+    private sealed class McpApiKeyBlob : APIKeyBlob
+    {
+        public string? ApplicationIdentifier { get; set; }
     }
 }

@@ -22,11 +22,6 @@ public class MicroLightningClient:ILightningClient
         _key = key;
     }
 
-    public override string ToString()
-    {
-        return $"type=micro;key={_key}";
-    }
-
     public async Task<LightningInvoice> GetInvoice(string invoiceId, CancellationToken cancellation = new CancellationToken())
     {
         var result = await _microNodeService.MatchRecord(_key, invoiceId);

@@ -357,7 +357,7 @@ public class BreezController : Controller
             await _breezService.Set(storeId, null);
             TempData[WellKnownTempData.SuccessMessage] = "Settings cleared successfully";
             var client = _breezService.GetClient(storeId);
-            var isStoreSetToThisMicro = existing?.GetExternalLightningUrl() == client?.ToString();
+            var isStoreSetToThisMicro = existing?.GetExternalLightningUrl() == (client is null ? null : $"type=breez;key={client.PaymentKey}");
             if (client is not null && isStoreSetToThisMicro)
             {
                 store.SetPaymentMethodConfig(_paymentMethodHandlerDictionary[pmi], null);
@@ -428,9 +428,11 @@ public class BreezController : Controller
             if(existing is null)
             {
 
-                existing = new LightningPaymentMethodConfig();
-                var client = _breezService.GetClient(storeId);
-                existing.SetLightningUrl(client);
+                existing = new LightningPaymentMethodConfig
+                {
+                    ConnectionString = $"type=breez;key={settings.PaymentKey}",
+                    InternalNodeRef = null
+                };
                 store.SetPaymentMethodConfig(_paymentMethodHandlerDictionary[pmi], existing);
                 var lnurlPMI = PaymentTypes.LNURL.GetPaymentMethodId("BTC");
                 store.SetPaymentMethodConfig(_paymentMethodHandlerDictionary[lnurlPMI], new LNURLPaymentMethodConfig());

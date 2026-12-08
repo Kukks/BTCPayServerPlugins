@@ -159,7 +159,6 @@ query InvoiceByPaymentHash($walletId: WalletId!) {
         return _WalletInfo;
     }
 
-    private readonly string _apiKey;
     private readonly Uri _apiEndpoint;
 
     async Task<string> GetWalletId() => ExplicitWalletId ?? (await GetWalletInfo()).WalletId;
@@ -175,7 +174,6 @@ query InvoiceByPaymentHash($walletId: WalletId!) {
     }
     public BlinkLightningClient(string apiKey, Uri apiEndpoint, string? walletId, BlinkCurrency? currency, Network network, HttpClient httpClient, ILogger logger)
     {
-        _apiKey = apiKey;
         _apiEndpoint = apiEndpoint;
         ExplicitWalletId = walletId;
         ExplicitCurrency = currency;
@@ -203,11 +201,6 @@ query InvoiceByPaymentHash($walletId: WalletId!) {
     }
 
     public BlinkCurrency? ExplicitCurrency { get; set; }
-
-    public override string ToString()
-    {
-        return $"type=blink;server={_apiEndpoint};api-key={_apiKey}{(ExplicitWalletId is null? "":$";wallet-id={ExplicitWalletId}")}";
-    }
 
     public async Task<LightningInvoice?> GetInvoice(string invoiceId,
         CancellationToken cancellation = default)

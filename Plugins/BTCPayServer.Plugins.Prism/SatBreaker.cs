@@ -229,7 +229,7 @@ namespace BTCPayServer.Plugins.Prism
                          .TryGetValue(network.CryptoCode,
                              out var internalLightningNode))
             {
-                return internalLightningNode;
+                return _lightningClientFactoryService.Create(internalLightningNode, network);
             }
             return null;
    

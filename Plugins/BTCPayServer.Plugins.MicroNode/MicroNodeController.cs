@@ -77,8 +77,8 @@ public class MicroNodeController : Controller
         settings ??= new MicroNodeStoreSettings();
         settings.Key = storeSettings?.Key ?? Guid.NewGuid().ToString();
         var isSet = storeSettings is not null;
-        var mlc = new MicroLightningClient(null, _microNodeService, network.NBitcoinNetwork,settings.Key);
-        var isStoreSetToThisMicro = existing?.GetExternalLightningUrl() == mlc.ToString();
+        var connectionString = $"type=micro;key={settings.Key}";
+        var isStoreSetToThisMicro = existing?.GetExternalLightningUrl() == connectionString;
 
         switch (command)
         {
@@ -122,7 +122,8 @@ public class MicroNodeController : Controller
 
 
                 existing ??= new();
-                existing.SetLightningUrl(mlc);
+                existing.ConnectionString = connectionString;
+                existing.InternalNodeRef = null;
                 
                 store.SetPaymentMethodConfig(_paymentMethodHandlerDictionary[pmi], existing);
 
