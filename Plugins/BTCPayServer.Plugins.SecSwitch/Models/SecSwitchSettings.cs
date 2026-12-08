@@ -6,7 +6,7 @@ namespace BTCPayServer.Plugins.SecSwitch.Models;
 
 public sealed class SecSwitchSettings
 {
-    public const string ProposedFeedUrl = "https://btcpayserver.github.io/advisories/advisories.json";
+    public const string DefaultFeedUrl = "https://btcpayserver.github.io/advisories/advisories.json";
     static readonly Uri LegacyPlaceholderFeedUrl = new("https://raw.githubusercontent.com/btcpayserver/advisories/master/advisories.json");
     bool? _autoLockdown;
 
