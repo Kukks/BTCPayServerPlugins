@@ -87,7 +87,8 @@ public sealed class SecSwitchMonitor(
         var coreUpdateMayBeRunning = false;
         var plannedDisables = PlannedDisables(advisories, state, settings, snapshot);
         var holdPluginChanges = LockdownGate.HasActiveLockdown(settings, snapshot) || settings.LockdownEnabled &&
-            advisories.Any(a => IsCore(a.Identifier) && entries.GetValueOrDefault(a.Id) is not { Suppressed: true } &&
+            advisories.Any(a => IsCore(a.Identifier) && settings.AllowsAutomaticResponse(a) &&
+                                entries.GetValueOrDefault(a.Id) is not { Suppressed: true } &&
                                 AdvisoryApplicability.IsApplicable(a, state, out _, out _));
 
         foreach (var advisory in advisories.OrderByDescending(a => IsCore(a.Identifier)))
@@ -341,7 +342,7 @@ public sealed class SecSwitchMonitor(
     static HashSet<string> PlannedDisables(
         IEnumerable<Advisory> advisories, InstanceState state, SecSwitchSettings settings, SecSwitchLedger snapshot) =>
         settings is { Enabled: true, AutoApply: true }
-            ? advisories.Where(a => !IsCore(a.Identifier) && !IsSuppressed(snapshot, a.Id) &&
+            ? advisories.Where(a => !IsCore(a.Identifier) && settings.AllowsAutomaticResponse(a) && !IsSuppressed(snapshot, a.Id) &&
                                     AdvisoryApplicability.IsApplicable(a, state, out _, out _))
                 .Select(a => a.Identifier).ToHashSet(StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -437,6 +438,9 @@ public sealed class SecSwitchMonitor(
                 return new Evaluation(entry, false, false);
             case SecSwitchAction.Notify:
                 entry.Status = LedgerStatus.NeedsDecision;
+                entry.LockedDown = IsCore(advisory.Identifier) && settings.LockdownEnabled && existing is { LockedDown: true };
+                if (entry.LockedDown)
+                    entry.Reason += " The active lockdown remains until this advisory is resolved or suppressed.";
                 return new Evaluation(entry, false, false);
         }
 

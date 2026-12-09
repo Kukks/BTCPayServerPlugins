@@ -308,17 +308,27 @@ public class SecSwitchMonitorTests
         Assert.Equal(autoApply, result.RestartNeeded);
     }
 
-    [Fact]
-    public async Task A_matching_core_advisory_holds_plugin_changes_even_when_it_appears_after_the_plugin_advisory()
+    [Theory]
+    [InlineData(AdvisorySeverity.High, false)]
+    [InlineData(AdvisorySeverity.Critical, true)]
+    public async Task Only_a_matching_core_advisory_at_the_threshold_holds_plugin_changes(
+        AdvisorySeverity coreSeverity, bool holdsPluginChanges)
     {
-        var result = await Process([Adv(fixedVersion: "1.2.3"), CoreAdvisory()], settings: Settings(autoUpdatePlugin: true));
+        var core = CoreAdvisory("9.0.0");
+        core.Severity = coreSeverity;
+        var settings = Settings(autoUpdatePlugin: true, autoUpdateCore: true);
+        settings.MinimumAutomaticSeverity = AdvisorySeverity.Critical;
+        var result = await Process([Adv(fixedVersion: "1.2.3", severity: AdvisorySeverity.Critical), core],
+            State(canUpdateCore: true), settings);
 
         Assert.Equal("core-1", result.Recorded[0].AdvisoryId);
-        Assert.True(await _lockdown.IsActiveAsync());
-        Assert.Equal(LedgerStatus.NeedsDecision, (await EntryFor("adv-1")).Status);
-        Assert.Empty(_sink.Updated);
+        Assert.Equal(holdsPluginChanges, await _lockdown.IsActiveAsync());
+        Assert.Equal(holdsPluginChanges ? LedgerStatus.Acted : LedgerStatus.NeedsDecision, (await EntryFor("core-1")).Status);
+        Assert.Equal(holdsPluginChanges ? LedgerStatus.NeedsDecision : LedgerStatus.Acted, (await EntryFor("adv-1")).Status);
+        Assert.Equal(holdsPluginChanges ? 1 : 0, _sink.CoreUpdates);
+        Assert.Equal(holdsPluginChanges ? 0 : 1, _sink.Updated.Count);
         Assert.Empty(_sink.Disabled);
-        Assert.False(result.RestartNeeded);
+        Assert.Equal(!holdsPluginChanges, result.RestartNeeded);
     }
 
     [Fact]
@@ -657,6 +667,35 @@ public class SecSwitchMonitorTests
         Assert.False(entry.LockedDown);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_downgraded_core_advisory_keeps_its_lockdown_until_resolved(bool withdrawn)
+    {
+        var core = CoreAdvisory();
+        core.Severity = AdvisorySeverity.Critical;
+        var settings = Settings(autoUpdateCore: true);
+        settings.MinimumAutomaticSeverity = AdvisorySeverity.Critical;
+        var state = State(canUpdateCore: true);
+        await Process([core], state, settings);
+        Assert.True(await _lockdown.IsActiveAsync());
+
+        core.Severity = AdvisorySeverity.High;
+        core.FixedVersion = "9.0.0";
+        await Process([core], state, settings);
+
+        Assert.Equal(0, _sink.CoreUpdates);
+        Assert.True((await EntryFor("core-1")).LockedDown);
+        Assert.True(await _lockdown.IsActiveAsync());
+
+        if (withdrawn)
+            await Process([], state, settings);
+        else
+            await Process([core], State(coreVersion: "9.0.0"), settings);
+        Assert.Equal(LedgerStatus.Resolved, (await EntryFor("core-1")).Status);
+        Assert.False(await _lockdown.IsActiveAsync());
+    }
+
     [Fact]
     public async Task An_unreadable_feed_entry_keeps_the_lockdown_it_was_holding()
     {
@@ -868,8 +907,11 @@ public class SecSwitchMonitorTests
         Assert.Equal([("Other", "1.2.3")], _sink.Updated);
     }
 
-    [Fact]
-    public async Task A_planned_disable_blocks_a_fix_that_would_be_affected_without_the_dependency()
+    [Theory]
+    [InlineData(AdvisorySeverity.High, false)]
+    [InlineData(AdvisorySeverity.Critical, true)]
+    public async Task Only_a_planned_disable_blocks_a_fix_that_would_be_affected_without_the_dependency(
+        AdvisorySeverity dependencySeverity, bool willDisable)
     {
         var state = new InstanceState(new Dictionary<string, Version>(StringComparer.OrdinalIgnoreCase)
         {
@@ -880,12 +922,18 @@ public class SecSwitchMonitorTests
         var missingDependency = Adv(id: "without-other", affected: ">=1.2.3");
         missingDependency.Dependencies = [new() { Identifier = "Other", Condition = "!" }];
 
-        await Process([Adv(fixedVersion: "1.2.3"), missingDependency, Adv(id: "other", identifier: "Other"),
-                Adv(id: "unrelated", identifier: "Unrelated", fixedVersion: "1.2.3")],
-            state, new SecSwitchSettings { AutoUpdatePlugins = ["Plug", "Unrelated"] });
+        await Process([Adv(fixedVersion: "1.2.3", severity: AdvisorySeverity.Critical), missingDependency,
+                Adv(id: "other", identifier: "Other", severity: dependencySeverity),
+                Adv(id: "unrelated", identifier: "Unrelated", fixedVersion: "1.2.3", severity: AdvisorySeverity.Critical)],
+            state, new SecSwitchSettings
+            {
+                AutoUpdatePlugins = ["Plug", "Unrelated"],
+                MinimumAutomaticSeverity = AdvisorySeverity.Critical
+            });
 
-        Assert.Contains("Other", _sink.Disabled);
-        Assert.Equal([("Unrelated", "1.2.3")], _sink.Updated);
+        Assert.Equal(willDisable, _sink.Disabled.Contains("Other"));
+        Assert.Equal(!willDisable, _sink.Updated.Contains(("Plug", "1.2.3")));
+        Assert.Contains(("Unrelated", "1.2.3"), _sink.Updated);
     }
 
     [Fact]

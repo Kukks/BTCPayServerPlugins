@@ -65,7 +65,7 @@ function preset(kind: string | null): Editor {
         id: core ? "TEST-CORE" : conditional ? "TEST-CONDITIONAL" : "TEST-PLUGIN",
         identifier: core ? "BTCPayServer" : "BTCPayServer.Plugins.Example",
         affectedVersions: ">=0.0.0",
-        severity: "high",
+        severity: "critical",
         title: core ? "Test core advisory" : conditional ? "Test conditional plugin advisory" : "Test plugin advisory",
         summary: "Fictional advisory for the local SecSwitch instance.",
         publishedAt: new Date().toISOString().replace(/\.\d{3}Z$/u, "Z"),

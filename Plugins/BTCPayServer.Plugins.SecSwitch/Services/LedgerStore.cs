@@ -24,7 +24,7 @@ public sealed class LedgerStore(ISettingsRepository settingsRepository, string d
         try
         {
             return await settingsRepository.GetSettingAsync<SecSwitchSettings>() ??
-                   new SecSwitchSettings { FeedUrl = DefaultFeedUrl };
+                   new SecSwitchSettings { FeedUrl = DefaultFeedUrl, MinimumAutomaticSeverity = AdvisorySeverity.Critical };
         }
         finally
         {

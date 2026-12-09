@@ -8,12 +8,15 @@ Security Switch checks an advisory feed every hour and sends matching advisories
 | --- | --- | --- |
 | Check advisories and notify server admins | On | Poll the configured feed and report matching advisories and actions. |
 | Advisory feed URL | Official BTCPay feed, localhost on regtest | Use a trusted HTTPS feed. Clear the URL to stop polling. |
+| Minimum severity for automatic response | Critical only | Matching advisories at or above this threshold can trigger lockdown, plugin disable or opted-in advisory fixes. |
 | Disable affected plugins | On | Disable a plugin when an advisory applies. |
 | Lock down an affected BTCPay Server | On | Enter recovery mode when a core advisory applies. |
 | Automatically update BTCPay Server | Off | Allow updates through the deployment's `btcpay-host update` command when available. |
 | Automatically update a plugin | Off for each plugin | Allow updates of that plugin through BTCPay's Plugin Builder. |
 
 Existing installations inherit their saved kill switch preference for both controls until they save separate choices. Admins still receive notifications and opted-in updates can still run when either control is off.
+
+All matching advisories can notify admins. The minimum severity applies to automatic advisory responses. Manual lockdown and routine updates follow their own controls. Saved policies from releases before this setting use **All severities** until an admin selects another threshold.
 
 A component's opt-in covers advisory fixes and routine releases. A failed plugin fix falls back to disabling the plugin when that control is on. Routine updates pause if any feed entry is skipped, even when the valid advisories are still evaluated. See the skipped-entry warnings in the server log. Routine updates also skip components with an applicable advisory. An advisory fix uses the advisory's newer fixed version when it clears the known affected ranges. BTCPay Server's host command follows the deployment's update channel. Security Switch checks the running version again after the update. Routine core updates use the latest version found by BTCPay Server's own release check.
 
@@ -75,7 +78,7 @@ Use the [demo manager](https://localhost:8445/manage/) to publish or withdraw fi
 - Use `advisories` for BTCPay Server itself and for a plugin affected independently. Use the plugin's manifest identifier or `BTCPayServer` for core.
 - Use `conditionalAdvisories` for a plugin affected only in certain installations. Copy a plugin manifest's `dependencies` array, with `identifier` and `condition` on each entry. Security Switch accepts the casing emitted by PluginPacker. The target range and every dependency condition must match. A blank or omitted dependency condition means the dependency must be loaded at any version, and `!` means it must be absent. Use `BTCPayServer` to match the running core version as a dependency. The advisory's top-level identifier is the action target.
 - Security Switch still accepts the earlier `requires` object when reading preview feeds. Use `dependencies` in new advisories.
-- Use globally unique, stable IDs and BTCPay's `VersionCondition` syntax. Missing version components compare as zero, so `1.2.3` equals `1.2.3.0`. Severity is informational.
+- Use globally unique, stable IDs and BTCPay's `VersionCondition` syntax. Missing version components compare as zero, so `1.2.3` equals `1.2.3.0`. Severity must be `low`, `medium`, `high` or `critical`.
 - On a valid poll, removing an advisory withdraws it. A feed error preserves active lockdowns. A malformed entry keeps its known ID listed. An unidentified malformed entry prevents lifting a lockdown solely because its advisory disappeared.
 
 ## Applying actions
@@ -86,7 +89,7 @@ During core lockdown, signed-in server admins can review advisories, suppress on
 
 Server admins can also select **Turn on lockdown mode** in Security Switch settings and confirm to enter recovery mode immediately. Manual lockdown works independently of the advisory feed and stays in place after a restart. In the recovery page, select **Turn off manual lockdown** to end it. Any active advisory lockdown stays in place until its advisory is resolved.
 
-Security Switch keeps polling advisories and holds routine updates, plugin changes and pending plugin restarts during core lockdown. When core lockdown is enabled, Security Switch records and activates the lock before dispatching an opted-in advisory fix for BTCPay Server. The lock survives a restart. It lifts when a successful poll shows the running version is outside the affected range, the publisher withdraws the advisory, or an admin suppresses the last advisory holding the lock. A withdrawn plugin advisory leaves re-enabling the plugin to an admin.
+Security Switch keeps polling advisories and holds routine updates, plugin changes and pending plugin restarts during core lockdown. When core lockdown is enabled, Security Switch records and activates the lock before dispatching an opted-in advisory fix for BTCPay Server. The lock survives a restart and stays active if the advisory's severity drops below the threshold. It lifts when a successful poll shows the running version is outside the affected range, the publisher withdraws the advisory, or an admin suppresses the last advisory holding the lock. A withdrawn plugin advisory leaves re-enabling the plugin to an admin.
 
 BTCPay's built-in background services keep their existing lifecycle. This plugin enforces the web recovery boundary and its own actions. A deployment that needs to stop core or third-party background work can enforce that independently at the host.
 

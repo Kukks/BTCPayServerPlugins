@@ -45,6 +45,8 @@ public class SecSwitchController(
             ModelState.AddModelError(nameof(settings.FeedUrl), "This placeholder URL has been retired. Enter a trusted advisory feed URL or leave the field blank.");
         else if (feedUrl is not null && !AdvisoryFeed.IsSupportedFeedUrl(feedUrl))
             ModelState.AddModelError(nameof(settings.FeedUrl), "The advisory feed URL must be an absolute https:// URL.");
+        if (!Enum.IsDefined(settings.MinimumAutomaticSeverity))
+            ModelState.AddModelError(nameof(settings.MinimumAutomaticSeverity), "Select a valid advisory severity.");
         var saved = false;
         var completed = false;
         try
