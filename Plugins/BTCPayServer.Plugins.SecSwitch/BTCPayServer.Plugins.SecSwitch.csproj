@@ -7,7 +7,7 @@
     <PropertyGroup>
         <Product>Security Switch</Product>
         <Description>Subscribe to a security advisory feed and automatically disable, update or lock down vulnerable plugins and BTCPay Server.</Description>
-        <Version>0.0.1</Version>
+        <Version>0.0.2</Version>
         <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     </PropertyGroup>
     <PropertyGroup>
