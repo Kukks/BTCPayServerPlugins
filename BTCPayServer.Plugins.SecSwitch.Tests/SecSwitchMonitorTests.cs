@@ -696,6 +696,59 @@ public class SecSwitchMonitorTests
         Assert.False(await _lockdown.IsActiveAsync());
     }
 
+    [Theory]
+    [InlineData("2.4.7", LedgerStatus.NeedsDecision)]
+    [InlineData(null, LedgerStatus.NeedsAttention)]
+    public async Task A_poll_cannot_retain_a_lockdown_after_suppression_and_unsuppression(
+        string? coreVersion, string expectedStatus)
+    {
+        var core = CoreAdvisory();
+        core.Severity = AdvisorySeverity.Critical;
+        var settings = Settings();
+        settings.MinimumAutomaticSeverity = AdvisorySeverity.Critical;
+        await Process([core], settings: settings);
+        Assert.True(await _lockdown.IsActiveAsync());
+
+        core.Severity = AdvisorySeverity.High;
+        var state = State(coreVersion: coreVersion);
+        var ct = TestContext.Current.CancellationToken;
+        var adminHasPolicy = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pollReadSnapshot = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var adminChange = _ledger.WithPolicyAsync(async _ =>
+        {
+            adminHasPolicy.SetResult();
+            await pollReadSnapshot.Task.WaitAsync(ct);
+            Assert.True(await _ledger.SuppressAsync(core.Id));
+            Assert.True(await _lockdown.RefreshAsync());
+            Assert.True(await _ledger.UnsuppressAsync(core.Id));
+            return true;
+        });
+
+        IEnumerable<string?> SignalAfterSnapshot()
+        {
+            pollReadSnapshot.SetResult();
+            yield break;
+        }
+
+        try
+        {
+            await adminHasPolicy.Task.WaitAsync(ct);
+            await Monitor().ProcessAsync([core], SignalAfterSnapshot(), state, settings, ct);
+        }
+        finally
+        {
+            pollReadSnapshot.TrySetResult();
+            await adminChange;
+        }
+
+        Assert.False(await _lockdown.IsActiveAsync());
+        Assert.DoesNotContain(core.Id, (await _ledger.GetAsync()).Entries.Keys);
+
+        var next = Assert.Single((await Process([core], state, settings)).Recorded);
+        Assert.Equal(expectedStatus, next.Status);
+        Assert.False(next.LockedDown);
+    }
+
     [Fact]
     public async Task An_unreadable_feed_entry_keeps_the_lockdown_it_was_holding()
     {
