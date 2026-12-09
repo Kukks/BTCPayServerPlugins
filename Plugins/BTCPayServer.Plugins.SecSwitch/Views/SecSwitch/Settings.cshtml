@@ -107,6 +107,19 @@
                         }
                     }
                 }
+                <div class="form-group mt-4">
+                    <label asp-for="MinimumAutomaticSeverity" class="form-label">Minimum severity for automatic response</label>
+                    <select asp-for="MinimumAutomaticSeverity" class="form-select" aria-describedby="secswitch-severity-help secswitch-severity-validation">
+                        <option value="@AdvisorySeverity.Critical">Critical only</option>
+                        <option value="@AdvisorySeverity.High">High and above</option>
+                        <option value="@AdvisorySeverity.Medium">Medium and above</option>
+                        <option value="@AdvisorySeverity.Low">All severities</option>
+                    </select>
+                    <div id="secswitch-severity-help" class="form-text">
+                        Applies to automatic lockdown, plugin disable and opted-in advisory fixes. Matching advisories at every severity still notify admins.
+                    </div>
+                    <span id="secswitch-severity-validation" asp-validation-for="MinimumAutomaticSeverity" class="text-danger"></span>
+                </div>
             </section>
 
             <section class="border-top mt-4 pt-4" aria-labelledby="secswitch-kill-switch">
@@ -122,7 +135,7 @@
                         <input asp-for="AutoLockdown" type="checkbox" class="form-check-input" aria-describedby="secswitch-lockdown-help" />
                         <label asp-for="AutoLockdown" class="form-check-label fw-semibold">Lock down an affected BTCPay Server</label>
                         <div id="secswitch-lockdown-help" class="form-text">
-                            A matching core advisory puts BTCPay Server in recovery mode. Ordinary requests return HTTP 503, even after a restart.
+                            A matching core advisory at or above the minimum severity puts BTCPay Server in recovery mode. Ordinary requests return HTTP 503, even after a restart.
                             Server admins can sign in to review advisories, suppress an advisory after confirming the risk, or update the server.
                         </div>
                     </div>

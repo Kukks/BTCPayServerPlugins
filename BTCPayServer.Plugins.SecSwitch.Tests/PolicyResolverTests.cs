@@ -142,8 +142,40 @@ public class PolicyResolverTests
     [Theory]
     [InlineData(AdvisorySeverity.Low)]
     [InlineData(AdvisorySeverity.Critical)]
-    public void Severity_does_not_gate_the_action(AdvisorySeverity severity)
+    public void Legacy_policies_allow_an_automatic_response_at_every_severity(AdvisorySeverity severity)
     {
         Assert.Equal(SecSwitchAction.DisablePlugin, Resolve(Adv(severity: severity), State()).Action);
+    }
+
+    [Theory]
+    [InlineData(AdvisorySeverity.High, AdvisorySeverity.Critical, SecSwitchAction.Notify)]
+    [InlineData(AdvisorySeverity.Critical, AdvisorySeverity.Critical, SecSwitchAction.DisablePlugin)]
+    [InlineData(AdvisorySeverity.High, AdvisorySeverity.High, SecSwitchAction.DisablePlugin)]
+    [InlineData(AdvisorySeverity.Critical, AdvisorySeverity.High, SecSwitchAction.DisablePlugin)]
+    public void Matching_advisories_can_act_at_or_above_the_minimum(
+        AdvisorySeverity severity, AdvisorySeverity minimum, SecSwitchAction expected)
+    {
+        var settings = Settings();
+        settings.MinimumAutomaticSeverity = minimum;
+
+        var decision = Resolve(Adv(severity: severity), State(), settings);
+
+        Assert.Equal(expected, decision.Action);
+        if (expected == SecSwitchAction.Notify)
+            Assert.Contains("below the minimum for automatic response", decision.Reason);
+    }
+
+    [Theory]
+    [InlineData(AdvisorySeverity.High, SecSwitchAction.Notify, SecSwitchAction.Notify)]
+    [InlineData(AdvisorySeverity.Critical, SecSwitchAction.UpdateCore, SecSwitchAction.UpdatePlugin)]
+    public void The_minimum_also_gates_opted_in_advisory_fixes(
+        AdvisorySeverity severity, SecSwitchAction coreAction, SecSwitchAction pluginAction)
+    {
+        var settings = Settings(autoUpdateCore: true, autoUpdatePlugin: true);
+        settings.MinimumAutomaticSeverity = AdvisorySeverity.Critical;
+        var state = State(canUpdateCore: true);
+
+        Assert.Equal(coreAction, Resolve(Adv(identifier: "BTCPayServer", affected: "<9.0.0", fixedVersion: "9.0.0", severity: severity), state, settings).Action);
+        Assert.Equal(pluginAction, Resolve(Adv(fixedVersion: "1.2.3", severity: severity), state, settings).Action);
     }
 }

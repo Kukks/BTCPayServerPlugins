@@ -15,6 +15,10 @@ public static class PolicyResolver
         if (!AdvisoryApplicability.IsApplicable(advisory, state, out var installed, out var reason))
             return new PolicyDecision(SecSwitchAction.None, reason);
 
+        if (!settings.AllowsAutomaticResponse(advisory))
+            return new PolicyDecision(SecSwitchAction.Notify,
+                $"{advisory.Severity} severity is below the minimum for automatic response ({settings.MinimumAutomaticSeverity}). {reason}");
+
         var isCore = string.Equals(advisory.Identifier, AdvisoryApplicability.CoreIdentifier,
             StringComparison.OrdinalIgnoreCase);
         var hasFix = AdvisoryApplicability.HasUsableFix(advisory, installed!);

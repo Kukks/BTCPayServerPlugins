@@ -24,7 +24,7 @@ public sealed class LedgerStore(ISettingsRepository settingsRepository, string d
         try
         {
             return await settingsRepository.GetSettingAsync<SecSwitchSettings>() ??
-                   new SecSwitchSettings { FeedUrl = DefaultFeedUrl };
+                   new SecSwitchSettings { FeedUrl = DefaultFeedUrl, MinimumAutomaticSeverity = AdvisorySeverity.Critical };
         }
         finally
         {
@@ -88,7 +88,11 @@ public sealed class LedgerStore(ISettingsRepository settingsRepository, string d
     }
 
     // A suppression an admin made while a poll was in flight must survive the poll's own write.
-    public Task RecordAsync(LedgerEntry entry) => MutateAsync(ledger => RecordEntry(ledger, entry));
+    public Task RecordAsync(LedgerEntry entry) => RecordAsync(entry, requireExistingLock: false);
+
+    internal Task<bool> RecordAsync(LedgerEntry entry, bool requireExistingLock) => MutateAsync(ledger =>
+        (!requireExistingLock || ledger.Entries.GetValueOrDefault(entry.AdvisoryId) is { LockedDown: true, Suppressed: false }) &&
+        RecordEntry(ledger, entry));
 
     public Task<bool> RecordQueuedOutcomeAsync(LedgerEntry entry) => MutateAsync(ledger =>
         (!ledger.Entries.TryGetValue(entry.AdvisoryId, out var current) || current.RecordedAt < entry.RecordedAt) &&

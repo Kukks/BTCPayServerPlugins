@@ -29,7 +29,8 @@ public sealed class SecSwitchMonitor(
     readonly ConcurrentDictionary<string, LedgerEntry> _pendingAudit = new(StringComparer.OrdinalIgnoreCase);
     readonly ConcurrentDictionary<string, LedgerEntry> _queuedPluginChanges = new(StringComparer.OrdinalIgnoreCase);
 
-    sealed record Evaluation(LedgerEntry? Entry, bool RestartNeeded, bool Executed, bool CoreUpdateMayBeRunning = false);
+    sealed record Evaluation(LedgerEntry? Entry, bool RestartNeeded, bool Executed,
+        bool CoreUpdateMayBeRunning = false, bool RequireExistingLock = false);
 
     public IReadOnlyList<LedgerEntry> PendingAuditEntries => _pendingAudit.Values.ToList();
 
@@ -87,7 +88,8 @@ public sealed class SecSwitchMonitor(
         var coreUpdateMayBeRunning = false;
         var plannedDisables = PlannedDisables(advisories, state, settings, snapshot);
         var holdPluginChanges = LockdownGate.HasActiveLockdown(settings, snapshot) || settings.LockdownEnabled &&
-            advisories.Any(a => IsCore(a.Identifier) && entries.GetValueOrDefault(a.Id) is not { Suppressed: true } &&
+            advisories.Any(a => IsCore(a.Identifier) && settings.AllowsAutomaticResponse(a) &&
+                                entries.GetValueOrDefault(a.Id) is not { Suppressed: true } &&
                                 AdvisoryApplicability.IsApplicable(a, state, out _, out _));
 
         foreach (var advisory in advisories.OrderByDescending(a => IsCore(a.Identifier)))
@@ -122,7 +124,7 @@ public sealed class SecSwitchMonitor(
                     queued.Add(AdvisoryApplicability.CoreIdentifier);
                 if (IsChange(existing, entry) || (evaluation.Executed && entry.Status == LedgerStatus.Acted))
                 {
-                    if (await RecordForPolicyAsync(settings, entry, evaluation.RestartNeeded))
+                    if (await RecordForPolicyAsync(settings, entry, evaluation.RestartNeeded, evaluation.RequireExistingLock))
                         recorded.Add(entry);
                 }
             }
@@ -213,7 +215,8 @@ public sealed class SecSwitchMonitor(
     static bool PolicyMatches(SecSwitchSettings expected, SecSwitchSettings current) =>
         current.Enabled && expected.PolicyRevision == current.PolicyRevision;
 
-    Task<bool> RecordForPolicyAsync(SecSwitchSettings expected, LedgerEntry entry, bool pluginChangeQueued) =>
+    Task<bool> RecordForPolicyAsync(SecSwitchSettings expected, LedgerEntry entry, bool pluginChangeQueued,
+        bool requireExistingLock = false) =>
         ledger.WithPolicyAsync(async current =>
         {
             // Retain a plugin change already queued under the previous policy so it can be applied.
@@ -222,8 +225,8 @@ public sealed class SecSwitchMonitor(
             entry.LockedDown &= current.LockdownEnabled;
             if (pluginChangeQueued)
                 await RecordQueuedChangeAsync(entry, newlyQueued: true);
-            else
-                await ledger.RecordAsync(entry);
+            else if (!await ledger.RecordAsync(entry, requireExistingLock))
+                return false;
             if (entry is { LockedDown: true, Suppressed: false })
                 await lockdown.ActivateAsync();
             else if (IsCore(entry.Identifier))
@@ -341,7 +344,7 @@ public sealed class SecSwitchMonitor(
     static HashSet<string> PlannedDisables(
         IEnumerable<Advisory> advisories, InstanceState state, SecSwitchSettings settings, SecSwitchLedger snapshot) =>
         settings is { Enabled: true, AutoApply: true }
-            ? advisories.Where(a => !IsCore(a.Identifier) && !IsSuppressed(snapshot, a.Id) &&
+            ? advisories.Where(a => !IsCore(a.Identifier) && settings.AllowsAutomaticResponse(a) && !IsSuppressed(snapshot, a.Id) &&
                                     AdvisoryApplicability.IsApplicable(a, state, out _, out _))
                 .Select(a => a.Identifier).ToHashSet(StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -429,7 +432,7 @@ public sealed class SecSwitchMonitor(
             case SecSwitchAction.None when decision.Reason.Contains(AdvisoryApplicability.IndeterminateVersionPhrase, StringComparison.OrdinalIgnoreCase):
                 entry.Status = LedgerStatus.NeedsAttention;
                 entry.LockedDown = settings.LockdownEnabled && existing is { LockedDown: true };
-                return new Evaluation(entry, false, false);
+                return new Evaluation(entry, false, false, RequireExistingLock: entry.LockedDown);
             case SecSwitchAction.None:
                 if (existing is null || existing.Status == LedgerStatus.Resolved)
                     return new Evaluation(null, false, false);
@@ -437,7 +440,10 @@ public sealed class SecSwitchMonitor(
                 return new Evaluation(entry, false, false);
             case SecSwitchAction.Notify:
                 entry.Status = LedgerStatus.NeedsDecision;
-                return new Evaluation(entry, false, false);
+                entry.LockedDown = IsCore(advisory.Identifier) && settings.LockdownEnabled && existing is { LockedDown: true };
+                if (entry.LockedDown)
+                    entry.Reason += " The active lockdown remains until this advisory is resolved or suppressed.";
+                return new Evaluation(entry, false, false, RequireExistingLock: entry.LockedDown);
         }
 
         entry.LockedDown = settings.LockdownEnabled && decision.Action is SecSwitchAction.Lockdown or SecSwitchAction.UpdateCore;

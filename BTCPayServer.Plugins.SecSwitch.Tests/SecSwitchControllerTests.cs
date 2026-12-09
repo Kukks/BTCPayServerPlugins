@@ -81,6 +81,7 @@ public class SecSwitchControllerTests
 
         Assert.True(model.Enabled);
         Assert.Equal("https://btcpayserver.github.io/advisories/advisories.json", model.GetFeedUrl());
+        Assert.Equal(AdvisorySeverity.Critical, model.MinimumAutomaticSeverity);
         Assert.True(model.AutoApply);
         Assert.True(model.AutoLockdown);
         Assert.False(model.AutoUpdateCore);
@@ -103,6 +104,7 @@ public class SecSwitchControllerTests
 
         var model = Assert.IsType<SecSwitchSettings>(Assert.IsType<ViewResult>(await _controller.Settings()).Model);
         Assert.True(model.Enabled);
+        Assert.Equal(AdvisorySeverity.Low, model.MinimumAutomaticSeverity);
         Assert.False(model.AutoApply);
         Assert.False(model.AutoLockdown);
         Assert.False(model.AutoUpdateCore);
@@ -117,6 +119,7 @@ public class SecSwitchControllerTests
         var posted = new SecSwitchSettings
         {
             Enabled = true,
+            MinimumAutomaticSeverity = AdvisorySeverity.High,
             AutoApply = false,
             AutoLockdown = true,
             FeedUrl = " https://example.test/a.json ",
@@ -130,6 +133,7 @@ public class SecSwitchControllerTests
         Assert.Equal(nameof(SecSwitchController.Settings), Assert.IsType<RedirectToActionResult>(result).ActionName);
         var saved = (await _settings.GetSettingAsync<SecSwitchSettings>())!;
         Assert.True(saved.Enabled);
+        Assert.Equal(AdvisorySeverity.High, saved.MinimumAutomaticSeverity);
         Assert.False(saved.AutoApply);
         Assert.True(saved.AutoLockdown);
         Assert.True(saved.AutoUpdateCore);
@@ -142,6 +146,20 @@ public class SecSwitchControllerTests
         Assert.NotNull(_controller.TempData[WellKnownTempData.SuccessMessage]);
         var model = Assert.IsType<SecSwitchSettings>(Assert.IsType<ViewResult>(await NewController().Settings()).Model);
         Assert.Equal(saved.FeedUrl, model.GetFeedUrl());
+        Assert.Equal(saved.MinimumAutomaticSeverity, model.MinimumAutomaticSeverity);
+    }
+
+    [Fact]
+    public async Task Saving_an_undefined_severity_preserves_the_saved_policy()
+    {
+        await _settings.UpdateSetting(new SecSwitchSettings { MinimumAutomaticSeverity = AdvisorySeverity.High });
+        var posted = new SecSwitchSettings { MinimumAutomaticSeverity = (AdvisorySeverity)100 };
+
+        var result = await _controller.Settings(posted);
+
+        Assert.Same(posted, Assert.IsType<ViewResult>(result).Model);
+        Assert.Single(_controller.ModelState[nameof(SecSwitchSettings.MinimumAutomaticSeverity)]!.Errors);
+        Assert.Equal(AdvisorySeverity.High, (await _ledger.GetPolicyAsync()).MinimumAutomaticSeverity);
     }
 
     [Theory]
@@ -206,6 +224,7 @@ public class SecSwitchControllerTests
         var fields = new Dictionary<string, StringValues>
         {
             [nameof(SecSwitchSettings.Enabled)] = "false",
+            [nameof(SecSwitchSettings.MinimumAutomaticSeverity)] = "Medium",
             [nameof(SecSwitchSettings.AutoApply)] = new StringValues(["true", "false"]),
             [nameof(SecSwitchSettings.AutoLockdown)] = "false",
             [nameof(SecSwitchSettings.AutoUpdateCore)] = new StringValues(["true", "false"]),
@@ -214,6 +233,7 @@ public class SecSwitchControllerTests
         };
         var settings = await BindFormAsync();
         Assert.False(settings.Enabled);
+        Assert.Equal(AdvisorySeverity.Medium, settings.MinimumAutomaticSeverity);
         Assert.True(settings.AutoApply);
         Assert.False(settings.AutoLockdown);
         Assert.True(settings.AutoUpdateCore);
@@ -222,6 +242,7 @@ public class SecSwitchControllerTests
         await _controller.Settings(settings);
         var saved = (await _settings.GetSettingAsync<SecSwitchSettings>())!;
         Assert.True(saved.AutoApply);
+        Assert.Equal(AdvisorySeverity.Medium, saved.MinimumAutomaticSeverity);
         Assert.False(saved.AutoLockdown);
         Assert.Equal(settings.AutoUpdatePlugins, saved.AutoUpdatePlugins);
 

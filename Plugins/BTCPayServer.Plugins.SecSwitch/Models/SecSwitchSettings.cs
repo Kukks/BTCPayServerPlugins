@@ -21,10 +21,15 @@ public sealed class SecSwitchSettings
     }
     public bool AutoUpdateCore { get; set; }
     public string[] AutoUpdatePlugins { get; set; } = [];
+    // Policies saved before the threshold applied to every severity.
+    [BindRequired]
+    public AdvisorySeverity MinimumAutomaticSeverity { get; set; } = AdvisorySeverity.Low;
     [BindNever]
     public Guid? PolicyRevision { get; set; }
 
     internal bool LockdownEnabled => Enabled && AutoLockdown;
+
+    internal bool AllowsAutomaticResponse(Advisory advisory) => advisory.Severity >= MinimumAutomaticSeverity;
 
     public bool IsPluginAutoUpdateEnabled(string identifier) =>
         !string.IsNullOrWhiteSpace(identifier) &&
