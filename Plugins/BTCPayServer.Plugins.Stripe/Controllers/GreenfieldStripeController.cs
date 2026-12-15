@@ -113,8 +113,8 @@ public class GreenfieldStripeController : ControllerBase
                 ModelState.AddModelError(nameof(request.SettlementCurrency), "Settlement currency is required");
             if (!string.IsNullOrWhiteSpace(config.PublishableKey) && !config.PublishableKey.StartsWith("pk_"))
                 ModelState.AddModelError(nameof(request.PublishableKey), "Publishable key must start with 'pk_'");
-            if (!string.IsNullOrWhiteSpace(config.SecretKey) && !config.SecretKey.StartsWith("sk_"))
-                ModelState.AddModelError(nameof(request.SecretKey), "Secret key must start with 'sk_'");
+            if (!string.IsNullOrWhiteSpace(config.SecretKey) && !config.SecretKey.StartsWith("sk_") && !config.SecretKey.StartsWith("rk_"))
+                ModelState.AddModelError(nameof(request.SecretKey), "Secret key must start with 'sk_' or 'rk_'");
         }
 
         if (!ModelState.IsValid)
