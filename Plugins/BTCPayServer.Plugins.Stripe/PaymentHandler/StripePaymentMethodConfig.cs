@@ -51,7 +51,7 @@ public class StripePaymentMethodConfig
     /// Whether this is a test mode configuration (inferred from API key prefix)
     /// </summary>
     [JsonIgnore]
-    public bool IsTestMode => SecretKey?.StartsWith("sk_test_") == true;
+    public bool IsTestMode => SecretKey?.StartsWith("sk_test_") == true || SecretKey?.StartsWith("rk_test_") == true;
 
     /// <summary>
     /// Check if the settings have valid API keys configured

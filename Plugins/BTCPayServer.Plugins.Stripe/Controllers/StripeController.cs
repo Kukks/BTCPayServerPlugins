@@ -51,6 +51,7 @@ public class StripeController : Controller
             return NotFound();
 
         var config = GetConfig(store) ?? new StripePaymentMethodConfig();
+        ViewBag.HasStoredKeys = config.IsConfigured;
 
         // Check webhook status if configured
         if (config.IsConfigured)
@@ -72,6 +73,8 @@ public class StripeController : Controller
 
         // Get existing config to merge with form data
         var existingConfig = GetConfig(store);
+
+        ViewBag.HasStoredKeys = existingConfig?.IsConfigured == true;
 
         // Merge existing secrets if form doesn't provide them (password fields don't submit values)
         if (existingConfig?.IsConfigured == true)
@@ -126,8 +129,8 @@ public class StripeController : Controller
             if (!string.IsNullOrWhiteSpace(config.PublishableKey) && !config.PublishableKey.StartsWith("pk_"))
                 ModelState.AddModelError(nameof(config.PublishableKey), "Publishable key must start with 'pk_'");
 
-            if (!string.IsNullOrWhiteSpace(config.SecretKey) && !config.SecretKey.StartsWith("sk_"))
-                ModelState.AddModelError(nameof(config.SecretKey), "Secret key must start with 'sk_'");
+            if (!string.IsNullOrWhiteSpace(config.SecretKey) && !config.SecretKey.StartsWith("sk_") && !config.SecretKey.StartsWith("rk_"))
+                ModelState.AddModelError(nameof(config.SecretKey), "Secret key must start with 'sk_' or 'rk_'");
         }
 
         if (!ModelState.IsValid)

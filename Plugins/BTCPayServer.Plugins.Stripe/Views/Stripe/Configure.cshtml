@@ -40,7 +40,7 @@
 
             <h4 class="mt-4 mb-3">API Configuration</h4>
 
-            @if (Model.IsConfigured)
+            @if (ViewBag.HasStoredKeys == true)
             {
                 <div class="alert alert-secondary mb-4">
                     <div class="d-flex justify-content-between align-items-center">
@@ -71,10 +71,10 @@
 
                 <div class="form-group">
                     <label asp-for="SecretKey" class="form-label" data-required>Secret Key</label>
-                    <input asp-for="SecretKey" type="password" class="form-control" placeholder="sk_live_... or sk_test_..."/>
+                    <input asp-for="SecretKey" type="password" value="@Model.SecretKey" class="form-control" placeholder="sk_live_... or sk_test_... or rk_..."/>
                     <span asp-validation-for="SecretKey" class="text-danger"></span>
                     <div class="form-text">
-                        Your Stripe secret API key (starts with sk_).
+                        Your Stripe secret API key (starts with sk_ or rk_ for a restricted key).
                         <a href="https://dashboard.stripe.com/apikeys" target="_blank" rel="noreferrer noopener">Get from Stripe Dashboard</a>
                     </div>
                 </div>
@@ -157,7 +157,7 @@
                     </div>
                 </div>
             }
-            else if (!Model.IsConfigured)
+            else if (ViewBag.HasStoredKeys != true)
             {
                 <div class="alert alert-secondary" role="alert">
                     <p class="mb-0">Save your API keys first to configure webhooks.</p>
