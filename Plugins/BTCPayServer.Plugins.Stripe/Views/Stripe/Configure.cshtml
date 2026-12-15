@@ -71,7 +71,8 @@
 
                 <div class="form-group">
                     <label asp-for="SecretKey" class="form-label" data-required>Secret Key</label>
-                    <input asp-for="SecretKey" type="password" value="@Model.SecretKey" class="form-control" placeholder="sk_live_... or sk_test_... or rk_..."/>
+                    @* Keep a key the user just typed (POST re-render), but never render a stored key on GET. *@
+                    <input asp-for="SecretKey" type="password" value="@(Microsoft.AspNetCore.Http.HttpMethods.IsPost(Context.Request.Method) ? Model.SecretKey : null)" class="form-control" placeholder="sk_live_... or sk_test_... or rk_..."/>
                     <span asp-validation-for="SecretKey" class="text-danger"></span>
                     <div class="form-text">
                         Your Stripe secret API key (starts with sk_ or rk_ for a restricted key).
