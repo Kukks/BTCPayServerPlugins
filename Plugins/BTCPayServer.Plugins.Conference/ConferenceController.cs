@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using BTCPayServer.Abstractions.Constants;
 using BTCPayServer.Abstractions.Extensions;
+using BTCPayServer.Blazor;
 using BTCPayServer.Client;
 using BTCPayServer.Configuration;
 using BTCPayServer.Controllers;
@@ -11,12 +12,13 @@ using BTCPayServer.Data;
 using BTCPayServer.Plugins.Impersonation;
 using BTCPayServer.Plugins.Conference.ViewModels;
 using BTCPayServer.Plugins.PointOfSale;
+using BTCPayServer.Security;
 using BTCPayServer.Services.Apps;
 using BTCPayServer.Services.Stores;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace BTCPayServer.Plugins.Conference;
@@ -33,7 +35,6 @@ public class ConferenceController : Controller
     private readonly ConferenceCsvService _csvService;
     private readonly LinkGenerator _linkGenerator;
     private readonly IOptions<BTCPayServerOptions> _btcPayOptions;
-    private readonly IServiceProvider _serviceProvider;
 
     public ConferenceController(
         AppService appService,
@@ -42,8 +43,7 @@ public class ConferenceController : Controller
         ConferenceReportService reportService,
         ConferenceCsvService csvService,
         LinkGenerator linkGenerator,
-        IOptions<BTCPayServerOptions> btcPayOptions,
-        IServiceProvider serviceProvider)
+        IOptions<BTCPayServerOptions> btcPayOptions)
     {
         _appService = appService;
         _storeRepository = storeRepository;
@@ -52,7 +52,6 @@ public class ConferenceController : Controller
         _csvService = csvService;
         _linkGenerator = linkGenerator;
         _btcPayOptions = btcPayOptions;
-        _serviceProvider = serviceProvider;
     }
 
     // ─── Settings / Admin ──────────────────────────────────────────
@@ -393,7 +392,11 @@ public class ConferenceController : Controller
     // ─── Login Code (AJAX) ────────────────────────────────────────
 
     [HttpPost("~/plugins/Conference/{appId}/merchants/logincode")]
-    public async Task<IActionResult> GenerateLoginCode(string appId, [FromForm] string email)
+    public async Task<IActionResult> GenerateLoginCode(string appId, [FromForm] string email,
+        [FromServices] CircuitUserRevalidator revalidator,
+        [FromServices] IAuthorizationService authorization,
+        [FromServices] UserManager<ApplicationUser> userManager,
+        [FromServices] UserLoginCodeService loginCodeService)
     {
         var app = await GetConferenceApp(appId);
         if (app == null) return NotFound();
@@ -420,7 +423,17 @@ public class ConferenceController : Controller
         if (string.IsNullOrEmpty(posLink))
             return BadRequest("Merchant has no POS configured");
 
-        var loginCodeUrl = GenerateLoginCodeUrl(merchant.UserId, posLink);
+        var issuer = await revalidator.Revalidate(User);
+        var permission = new PolicyRequirement(ImpersonationPlugin.CanImpersonateUser);
+        if (issuer == null || !(await authorization.AuthorizeAsync(User, merchant.UserId, permission)).Succeeded)
+            return Forbid();
+
+        var user = await userManager.FindByIdAsync(merchant.UserId);
+        if (user == null)
+            return NotFound();
+
+        var loginCode = loginCodeService.Generate(issuer, user);
+        var loginCodeUrl = _linkGenerator.LoginCodeLink(loginCode, posLink, Request.GetRequestBaseUrl());
         return PartialView("_LoginCodePartial", loginCodeUrl);
     }
 
@@ -432,17 +445,6 @@ public class ConferenceController : Controller
     }
 
     private string GetUserId() => User.GetId();
-
-    private string GenerateLoginCodeUrl(string userId, string redirectUrl)
-    {
-        using var scope = _serviceProvider.CreateScope();
-        var loginCodeService = scope.ServiceProvider.GetRequiredService<UserLoginCodeService>();
-        var loginCode = loginCodeService.Generate(userId);
-
-        return _linkGenerator.LoginCodeLink(
-            loginCode, redirectUrl,
-            HttpContext.Request.GetRequestBaseUrl());
-    }
 
     private async Task<ConferenceSettingsViewModel> BuildSettingsViewModel(
         AppData app, ConferenceSettings settings, ReportTimeRange timeRange)
